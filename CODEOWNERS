@@ -1,0 +1,26 @@
+# CODEOWNERS — MailClient
+# Кто отвечает за код, ревью и тестирование.
+
+# По умолчанию: разработчик пишет код, менеджер ревьюитит, QA тестирует.
+*                                            @dev-team @tech-lead @qa-team
+
+# Продакшен-код — только разработчик пишет, менеджер ревьюитит.
+app/src/main/                                @dev-team @tech-lead
+
+# Unit-тесты — разработчик.
+app/src/test/                                @dev-team
+
+# Инструментальные тесты и отчёты QA — QA.
+app/src/androidTest/                         @qa-team
+QA_ANSWER.md                                 @qa-team
+QA_PROMPT.md                                 @qa-team
+
+# Отчёт разработчика пишет только разработчик.
+DEV_ANSWER.md                                @dev-team
+
+# Задачи, промпты и ревью — менеджер/техлид.
+DEV_PROMPT.md                                @tech-lead
+TASK_FOR_DEVELOPER.md                        @tech-lead
+
+# Общая документация и правила — менеджер согласует.
+*.md                                         @tech-lead @qa-team @dev-team

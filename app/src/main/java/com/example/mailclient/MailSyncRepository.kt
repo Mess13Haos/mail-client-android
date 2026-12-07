@@ -1,7 +1,6 @@
 package com.example.mailclient
 
 import android.content.Context
-import android.util.Log
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
@@ -15,7 +14,9 @@ object AccountSyncLocks {
 
 class MailSyncRepository(context: Context) {
 
-    val dbHelper = MailDatabaseHelper(context.applicationContext)
+    private val appContext = context.applicationContext
+
+    val dbHelper = MailDatabaseHelper(appContext)
 
     fun getAuthoritativeLastNotifiedUid(accountEmail: String, folderName: String = "INBOX"): Long {
         val db = dbHelper.readableDatabase
@@ -48,7 +49,7 @@ class MailSyncRepository(context: Context) {
                 if (serverUidValidity > 0L) {
                     val savedValidity = dbHelper.getSavedUidValidity(db, emailKey, folderName)
                     if (savedValidity > 0L && serverUidValidity < savedValidity) {
-                        Log.w("MailSyncRepository", "Ignoring stale sync result for $emailKey (serverValidity=$serverUidValidity, savedValidity=$savedValidity)")
+                        com.example.mailclient.MailLogger.w(appContext, "MailSyncRepository", "Ignoring stale sync result for $emailKey (serverValidity=$serverUidValidity, savedValidity=$savedValidity)")
                         db.setTransactionSuccessful()
                         return@withLock SyncResult(emptyList(), emptyList(), false)
                     }
@@ -153,7 +154,7 @@ class MailSyncRepository(context: Context) {
                         db.endTransaction()
                     }
                 } else {
-                    Log.w("MailSyncRepository", "Notification failed or permission denied for ${event.accountEmail} (eventKey=${event.eventKey}). Reverting reservation.")
+                    com.example.mailclient.MailLogger.w(appContext, "MailSyncRepository", "Notification failed or permission denied for ${event.accountEmail} (eventKey=${event.eventKey}). Reverting reservation.")
                     dbHelper.unreservePendingNotification(db, event.eventKey)
                 }
             }

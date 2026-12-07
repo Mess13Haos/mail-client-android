@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -53,7 +52,7 @@ class ImapIdleService : Service() {
                 START_NOT_STICKY
             }
         } catch (e: Exception) {
-            Log.e("ImapIdleService", "Foreground service start failed", e)
+            com.example.mailclient.MailLogger.e(applicationContext, "ImapIdleService", "Foreground service start failed", e)
             stopSelf()
             START_NOT_STICKY
         }
@@ -95,16 +94,13 @@ class ImapIdleService : Service() {
                                 email = account.email,
                                 password = account.password,
                                 onNewMailArrived = { uidValidity ->
-                                    Log.i(
-                                        TAG,
-                                        "IDLE: new mail signal for ${account.email} (uidValidity=$uidValidity)"
-                                    )
+                                    com.example.mailclient.MailLogger.i(applicationContext, "ImapIdleService", "IDLE: new mail signal for ${account.email} (uidValidity=$uidValidity)")
                                     triggerImmediateCheck(applicationContext)
                                 }
                             )
                         } catch (e: Exception) {
                             if (e is CancellationException) break
-                            Log.e(TAG, "IDLE listener failed for ${account.email}", e)
+                            com.example.mailclient.MailLogger.e(applicationContext, "ImapIdleService", "IDLE listener failed for ${account.email}", e)
                         }
                         if (!isActive) break
                         delay(IDLE_RESTART_DELAY_MS)

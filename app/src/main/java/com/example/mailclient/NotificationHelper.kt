@@ -9,7 +9,6 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
@@ -102,7 +101,7 @@ object NotificationHelper {
         subject: String
     ): Boolean {
         if (!isNotificationAllowed(context)) {
-            Log.w("NotificationHelper", "Notifications disabled or permission not granted for $accountEmail")
+            com.example.mailclient.MailLogger.w(context, "NotificationHelper", "Notifications disabled or permission not granted for $accountEmail")
             return false
         }
 
@@ -161,7 +160,7 @@ object NotificationHelper {
             manager.notify(notificationId, notification)
             true
         } catch (e: Exception) {
-            Log.e("NotificationHelper", "Failed to dispatch notification for $accountEmail", e)
+            com.example.mailclient.MailLogger.e(context, "NotificationHelper", "Failed to dispatch notification for $accountEmail", e)
             false
         }
     }

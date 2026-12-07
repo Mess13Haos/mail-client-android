@@ -58,3 +58,5 @@ DEV_*.md
 QA_*.md
 
 Desktop.ini
+# Задание с реальными адресами тестовых ящиков — не публиковать
+TASK_FOR_DEVELOPER.md

@@ -1,19 +1,20 @@
 package com.example.mailclient
 
 import android.content.Context
-import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 
 class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    private val ctx = applicationContext
     override suspend fun doWork(): Result {
         val repository = MailSyncRepository(applicationContext)
         val accounts = CredentialStore.loadAccounts(applicationContext)
         var hasTransientFailure = false
 
         accounts.forEach { account ->
-            Log.i("MailCheckWorker", "[MailCheckWorker] Processing account start: ${account.email}")
+            MailLogger.i(ctx, "MailCheckWorker", "[MailCheckWorker] Processing account start: ${account.email}")
             try {
                 kotlinx.coroutines.withTimeout(30000L) {
                     val preset = ImapConnector.presets.firstOrNull {
@@ -35,7 +36,7 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     if (unreadResult.isFailure) {
                         val ex = unreadResult.exceptionOrNull()
                         if (ex is CancellationException) throw ex
-                        Log.e("MailCheckWorker", "Failed to fetch unread messages for ${account.email}", ex)
+                        MailLogger.e(ctx, "MailCheckWorker", "Failed to fetch unread messages for ${account.email}", ex)
                         if (ex == null || !isAuthError(ex)) {
                             hasTransientFailure = true
                         }
@@ -64,7 +65,7 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     if (isUidValidityChanged && recoveryScanResult?.isFailure == true) {
                         val ex = recoveryScanResult.exceptionOrNull()
                         if (ex is CancellationException) throw ex
-                        Log.e("MailCheckWorker", "Recovery scan failed for ${account.email}", ex)
+                        MailLogger.e(ctx, "MailCheckWorker", "Recovery scan failed for ${account.email}", ex)
                         hasTransientFailure = true
                         return@withTimeout
                     }
@@ -84,7 +85,7 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     if (!isUidValidityChanged && newlyReceivedResult != null && newlyReceivedResult.isFailure) {
                         val ex = newlyReceivedResult.exceptionOrNull()
                         if (ex is CancellationException) throw ex
-                        Log.e("MailCheckWorker", "Failed to fetch new inbox mail for ${account.email}", ex)
+                        MailLogger.e(ctx, "MailCheckWorker", "Failed to fetch new inbox mail for ${account.email}", ex)
                         if (ex == null || !isAuthError(ex)) {
                             hasTransientFailure = true
                         }
@@ -114,16 +115,16 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     repository.dispatchPendingNotifications(applicationContext, account.email, account.presetLabel)
                 }
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                Log.e("MailCheckWorker", "Timeout (30s) checking account ${account.email}", e)
+                MailLogger.e(ctx, "MailCheckWorker", "Timeout (30s) checking account ${account.email}", e)
                 hasTransientFailure = true
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e("MailCheckWorker", "Error checking account ${account.email}", e)
+                MailLogger.e(ctx, "MailCheckWorker", "Error checking account ${account.email}", e)
                 if (!isAuthError(e)) {
                     hasTransientFailure = true
                 }
             } finally {
-                Log.i("MailCheckWorker", "[MailCheckWorker] Processing account finish: ${account.email}")
+                MailLogger.i(ctx, "MailCheckWorker", "[MailCheckWorker] Processing account finish: ${account.email}")
             }
         }
 
@@ -145,7 +146,7 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 nextWork
             )
         } catch (e: Exception) {
-            Log.w("MailCheckWorker", "Failed to schedule fast sync work", e)
+            MailLogger.w(ctx, "MailCheckWorker", "Failed to schedule fast sync work", e)
         }
     }
 

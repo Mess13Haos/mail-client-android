@@ -266,7 +266,7 @@ object ImapConnector {
 
             Result.success(UnreadInboxResult(allMessages, initialUidValidity))
         } catch (e: Exception) {
-            Log.e("MailClient", "Error in fetchFolderMessagesFullScan for $email", e)
+            com.example.mailclient.MailLogger.e(MailApplication.appContext, "MailClient", "Error in fetchFolderMessagesFullScan for $email", e)
             Result.failure(e)
         } finally {
             try { handle?.close() } catch (_: Exception) {}
@@ -300,7 +300,7 @@ object ImapConnector {
 
             Result.success(UnreadInboxResult(list, uidValidity))
         } catch (e: Exception) {
-            Log.e("MailClient", "Error in fetchUnreadInboxMessages for $email", e)
+            com.example.mailclient.MailLogger.e(MailApplication.appContext, "MailClient", "Error in fetchUnreadInboxMessages for $email", e)
             Result.failure(e)
         } finally {
             try { handle?.close() } catch (_: Exception) {}
@@ -357,7 +357,7 @@ object ImapConnector {
             val imapFolder = folder as? com.sun.mail.imap.IMAPFolder
             val imapStore = store as? com.sun.mail.imap.IMAPStore
             if (imapFolder == null || imapStore == null || !imapStore.hasCapability("IDLE")) {
-                Log.w("ImapConnector", "IDLE not supported for $email on $host")
+                com.example.mailclient.MailLogger.w(MailApplication.appContext, "ImapConnector", "IDLE not supported for $email on $host")
                 try { folder.close(false) } catch (_: Exception) {}
                 try { store.close() } catch (_: Exception) {}
                 return@withContext false
@@ -797,7 +797,7 @@ object ImapConnector {
                 rawMessage.writeTo(baos)
                 MimeMessage(session, java.io.ByteArrayInputStream(baos.toByteArray()))
             } catch (e: Exception) {
-                Log.w("MailClient", "writeTo failed in fetchMessageBody, using rawMessage", e)
+                com.example.mailclient.MailLogger.w(MailApplication.appContext, "MailClient", "writeTo failed in fetchMessageBody, using rawMessage", e)
                 rawMessage
             }
 
@@ -815,7 +815,7 @@ object ImapConnector {
 
             Result.success(MailBody(displayHtml, plainText, attachments))
         } catch (e: Exception) {
-            Log.e("MailClient", "Error in fetchMessageBody (msgNum=$msgNum, folder=$folderName)", e)
+            com.example.mailclient.MailLogger.e(MailApplication.appContext, "MailClient", "Error in fetchMessageBody (msgNum=$msgNum, folder=$folderName)", e)
             Result.failure(e)
         } finally {
             try { folder?.close(false) } catch (_: Exception) {}
@@ -997,7 +997,7 @@ object ImapConnector {
                 Result.failure(Exception("Письмо не найдено"))
             }
         } catch (e: Exception) {
-            Log.e("ImapConnector", "Error in moveMessageByUid (UID $uid from $fromFolder to $toFolder)", e)
+            com.example.mailclient.MailLogger.e(MailApplication.appContext, "ImapConnector", "Error in moveMessageByUid (UID $uid from $fromFolder to $toFolder)", e)
             Result.failure(e)
         } finally {
             try { handle?.close() } catch (_: Exception) {}
@@ -1022,7 +1022,7 @@ object ImapConnector {
                 Result.failure(Exception("Письмо не найдено"))
             }
         } catch (e: Exception) {
-            Log.e("ImapConnector", "Error in deleteMessageByUid (UID $uid folder $folderName)", e)
+            com.example.mailclient.MailLogger.e(MailApplication.appContext, "ImapConnector", "Error in deleteMessageByUid (UID $uid folder $folderName)", e)
             Result.failure(e)
         } finally {
             try { handle?.close() } catch (_: Exception) {}
@@ -1064,7 +1064,7 @@ object ImapConnector {
                 rawMessage.writeTo(baos)
                 MimeMessage(session, java.io.ByteArrayInputStream(baos.toByteArray()))
             } catch (e: Exception) {
-                Log.w("MailClient", "writeTo failed in fetchMessageBodyByUid, using rawMessage", e)
+                com.example.mailclient.MailLogger.w(MailApplication.appContext, "MailClient", "writeTo failed in fetchMessageBodyByUid, using rawMessage", e)
                 rawMessage
             }
 
@@ -1082,7 +1082,7 @@ object ImapConnector {
 
             Result.success(MailBody(displayHtml, plainText, attachments))
         } catch (e: Exception) {
-            Log.e("MailClient", "Error in fetchMessageBodyByUid (uid=$uid, folder=$folderName)", e)
+            com.example.mailclient.MailLogger.e(MailApplication.appContext, "MailClient", "Error in fetchMessageBodyByUid (uid=$uid, folder=$folderName)", e)
             Result.failure(e)
         } finally {
             try { folder?.close(false) } catch (_: Exception) {}
@@ -1159,7 +1159,7 @@ object ImapConnector {
                 rawMessage.writeTo(baos)
                 MimeMessage(session, java.io.ByteArrayInputStream(baos.toByteArray()))
             } catch (e: Exception) {
-                Log.w("MailClient", "writeTo failed in downloadAttachmentByUid, using rawMessage", e)
+                com.example.mailclient.MailLogger.w(MailApplication.appContext, "MailClient", "writeTo failed in downloadAttachmentByUid, using rawMessage", e)
                 rawMessage
             }
 

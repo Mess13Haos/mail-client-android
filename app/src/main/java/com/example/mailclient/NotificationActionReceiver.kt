@@ -3,7 +3,6 @@ package com.example.mailclient
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -56,11 +55,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         // но карточку всё равно убираем из шторки и очищаем локальное состояние.
                         NotificationHelper.dismissNotification(context, account.email, uid)
                     } else {
-                        Log.e(
-                            "NotificationActionReceiver",
-                            "Failed to process ${intent.action} for ${account.email}, UID $uid",
-                            exception
-                        )
+                        com.example.mailclient.MailLogger.e(context, "NotificationActionReceiver", "Failed to process ${intent.action} for ${account.email}, UID $uid", exception)
                     }
                 }
             } finally {

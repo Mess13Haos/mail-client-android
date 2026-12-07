@@ -221,7 +221,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
             try {
                 ImapIdleService.start(context)
             } catch (e: Exception) {
-                Log.e("MainActivity", "Cannot start idle foreground service", e)
+                com.example.mailclient.MailLogger.e(context, "MainActivity", "Cannot start idle foreground service", e)
             }
         }
     }
@@ -402,7 +402,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                         try {
                             ImapIdleService.start(context)
                         } catch (e: Exception) {
-                            Log.e("MainActivity", "Cannot start idle foreground service after login", e)
+                            com.example.mailclient.MailLogger.e(context, "MainActivity", "Cannot start idle foreground service after login", e)
                         }
                         applyAccount(preset, e, pass)
                         screen = Screen.Mailbox
