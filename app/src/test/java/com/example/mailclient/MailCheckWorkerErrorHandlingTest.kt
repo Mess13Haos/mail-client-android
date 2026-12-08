@@ -101,6 +101,18 @@ class MailCheckWorkerErrorHandlingTest {
     }
 
     @Test
+    fun `worker does not reschedule itself - no perpetual one-minute polling`() {
+        // Регрессия: doWork() ставил себе OneTimeWorkRequest с задержкой 1 минуту,
+        // создавая бесконечный фоновый поллинг поверх periodic-задания и IMAP IDLE.
+        val selfRescheduling = MailCheckWorker::class.java.declaredMethods
+            .filter { it.name.contains("scheduleNext", ignoreCase = true) }
+        assertTrue(
+            selfRescheduling.isEmpty(),
+            "MailCheckWorker не должен сам себя перезапускать"
+        )
+    }
+
+    @Test
     fun `cancellation exception is rethrown and not caught as transient error`() {
         ImapConnector.folderAdapter = FakeErrorFolderAdapter(throwCancellation = true)
 

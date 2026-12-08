@@ -128,26 +128,7 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
             }
         }
 
-        if (accounts.isNotEmpty()) {
-            scheduleNextFastSync(applicationContext)
-        }
-
         return if (hasTransientFailure) Result.retry() else Result.success()
-    }
-
-    private fun scheduleNextFastSync(context: Context) {
-        try {
-            val nextWork = androidx.work.OneTimeWorkRequestBuilder<MailCheckWorker>()
-                .setInitialDelay(1, java.util.concurrent.TimeUnit.MINUTES)
-                .build()
-            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
-                FAST_SYNC_WORK_NAME,
-                androidx.work.ExistingWorkPolicy.REPLACE,
-                nextWork
-            )
-        } catch (e: Exception) {
-            MailLogger.w(ctx, "MailCheckWorker", "Failed to schedule fast sync work", e)
-        }
     }
 
     private fun isAuthError(e: Throwable): Boolean {
@@ -156,7 +137,4 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
         return msg.contains("AUTHENTICATIONFAILED") || msg.contains("INVALID CREDENTIALS") || msg.contains("AUTH_FAILED")
     }
 
-    companion object {
-        const val FAST_SYNC_WORK_NAME = "fast_mail_check_worker"
-    }
 }
