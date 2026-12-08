@@ -26,7 +26,7 @@ object SmtpConnector {
                 put("mail.smtp.host", smtpHost)
                 put("mail.smtp.port", smtpPort.toString())
                 put("mail.smtp.ssl.checkserveridentity", "true")
-                put("mail.smtp.ssl.protocols", "TLSv1.2")
+                put("mail.smtp.ssl.protocols", TlsSupport.sslProtocols)
                 put("mail.smtp.connectiontimeout", "15000")
                 put("mail.smtp.timeout", "15000")
                 put("mail.smtp.writetimeout", "15000")

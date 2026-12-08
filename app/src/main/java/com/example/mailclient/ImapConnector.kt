@@ -632,7 +632,7 @@ object ImapConnector {
             put("mail.imaps.port", port.toString())
             put("mail.imaps.ssl.enable", "true")
             put("mail.imaps.ssl.checkserveridentity", "true")
-            put("mail.imaps.ssl.protocols", "TLSv1.2")
+            put("mail.imaps.ssl.protocols", TlsSupport.sslProtocols)
             if (isIdle) {
                 put("mail.imaps.connectiontimeout", "30000")
                 put("mail.imaps.timeout", "1740000")
