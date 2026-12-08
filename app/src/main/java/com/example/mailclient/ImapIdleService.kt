@@ -43,14 +43,8 @@ class ImapIdleService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return try {
-            val action = intent?.action
-            if (ACTION_STOP == action) {
-                stopMonitoring()
-                START_NOT_STICKY
-            } else {
-                startMonitoring()
-                START_NOT_STICKY
-            }
+            startMonitoring()
+            START_NOT_STICKY
         } catch (e: Exception) {
             com.example.mailclient.MailLogger.e(applicationContext, "ImapIdleService", "Foreground service start failed", e)
             stopSelf()
@@ -87,7 +81,7 @@ class ImapIdleService : Service() {
             accounts.forEach { account ->
                 val job = serviceScope.launch {
                     while (isActive) {
-                        try {
+                        val idleSupported = try {
                             ImapConnector.listenIdleForAccount(
                                 host = resolveHost(account),
                                 port = resolvePort(account),
@@ -101,6 +95,15 @@ class ImapIdleService : Service() {
                         } catch (e: Exception) {
                             if (e is CancellationException) break
                             com.example.mailclient.MailLogger.e(applicationContext, "ImapIdleService", "IDLE listener failed for ${account.email}", e)
+                            true
+                        }
+                        if (!idleSupported) {
+                            com.example.mailclient.MailLogger.i(
+                                applicationContext,
+                                "ImapIdleService",
+                                "IDLE is not supported for ${account.email}, monitoring for this account stopped"
+                            )
+                            break
                         }
                         if (!isActive) break
                         delay(IDLE_RESTART_DELAY_MS)
@@ -169,8 +172,7 @@ class ImapIdleService : Service() {
     }
 
     companion object {
-        private const val TAG = "ImapIdleService"
-        internal const val ACTION_STOP = "com.example.mailclient.ACTION_STOP_IDLE"
+        internal const val PERIODIC_WORK_NAME = "mail_check_worker"
 
         private const val FOREGROUND_CHANNEL_ID = "mail_idle_foreground"
         private const val FOREGROUND_NOTIFICATION_ID = 1000
@@ -187,8 +189,12 @@ class ImapIdleService : Service() {
         }
 
         fun stop(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork("mail_check_worker")
-            context.startService(Intent(context, ImapIdleService::class.java).apply { action = ACTION_STOP })
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
+            workManager.cancelUniqueWork(IDLE_SYNC_WORK_NAME)
+            // stopService() разрешён из фона на всех API; startService() с ACTION_STOP
+            // на API 26+ бросал IllegalStateException, и сервис не останавливался.
+            context.stopService(Intent(context, ImapIdleService::class.java))
         }
     }
 }

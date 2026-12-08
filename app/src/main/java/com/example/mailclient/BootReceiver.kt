@@ -18,7 +18,7 @@ class BootReceiver : BroadcastReceiver() {
             ).build()
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                "mail_check_worker",
+                ImapIdleService.PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
                 workRequest
             )

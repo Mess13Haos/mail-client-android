@@ -366,11 +366,11 @@ object ImapConnector {
             val uidFolder = folder as UIDFolder
             val currentUidValidity = try { uidFolder.getUIDValidity() } catch (_: Exception) { 0L }
 
-            var hasNewMail = false
+            val hasNewMail = java.util.concurrent.atomic.AtomicBoolean(false)
             val listener = object : javax.mail.event.MessageCountListener {
                 override fun messagesAdded(e: javax.mail.event.MessageCountEvent) {
                     if (!e.messages.isNullOrEmpty()) {
-                        hasNewMail = true
+                        hasNewMail.set(true)
                     }
                 }
 
@@ -379,7 +379,7 @@ object ImapConnector {
 
             folder.addMessageCountListener(listener)
 
-            while (isActive && folder.isOpen && !hasNewMail) {
+            while (isActive && folder.isOpen && !hasNewMail.get()) {
                 try {
                     imapFolder.idle()
                 } catch (e: Exception) {
@@ -388,7 +388,7 @@ object ImapConnector {
                 }
             }
 
-            if (hasNewMail) {
+            if (hasNewMail.get()) {
                 onNewMailArrived(currentUidValidity)
             }
 

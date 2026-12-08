@@ -213,7 +213,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
             MailNotificationState.CHECK_INTERVAL_MINUTES, TimeUnit.MINUTES
         ).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "mail_check_worker",
+            ImapIdleService.PERIODIC_WORK_NAME,
             androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
             workRequest
         )
