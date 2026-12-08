@@ -435,30 +435,6 @@ object ImapConnector {
         }
     }
 
-    suspend fun fetchUnreadUids(
-        host: String, port: Int, email: String, password: String, folderName: String = "INBOX"
-    ): Result<Set<Long>> = withContext(Dispatchers.IO) {
-        var store: Store? = null
-        var folder: Folder? = null
-        try {
-            store = openStore(host, port, email, password, isIdle = true)
-            folder = store.getFolder(folderName)
-            folder.open(Folder.READ_ONLY)
-            val uidFolder = folder as UIDFolder
-
-            val unseenMessages = folder.search(javax.mail.search.FlagTerm(Flags(Flags.Flag.SEEN), false))
-            val unseenUids = unseenMessages.mapNotNull {
-                try { uidFolder.getUID(it) } catch (_: Exception) { null }
-            }.toSet()
-            Result.success(unseenUids)
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            try { folder?.close(false) } catch (_: Exception) {}
-            try { store?.close() } catch (_: Exception) {}
-        }
-    }
-
     suspend fun markAsReadByUid(
         host: String, port: Int, email: String, password: String, uid: Long, folderName: String = "INBOX"
     ): Result<Unit> = withContext(Dispatchers.IO) {
@@ -475,26 +451,6 @@ object ImapConnector {
             Result.failure(e)
         } finally {
             try { handle?.close() } catch (_: Exception) {}
-        }
-    }
-
-    suspend fun markAsRead(
-        host: String, port: Int, email: String, password: String, msgNum: Int, folderName: String = "INBOX"
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        var store: Store? = null
-        var folder: Folder? = null
-        try {
-            store = openStore(host, port, email, password, isIdle = true)
-            folder = store.getFolder(folderName)
-            folder.open(Folder.READ_WRITE)
-            val message = folder.getMessage(msgNum) ?: return@withContext Result.failure(Exception("Письмо не найдено"))
-            message.setFlag(Flags.Flag.SEEN, true)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            try { folder?.close(false) } catch (_: Exception) {}
-            try { store?.close() } catch (_: Exception) {}
         }
     }
 
@@ -775,54 +731,6 @@ object ImapConnector {
         val attachments: List<AttachmentInfo> = emptyList()
     )
 
-    suspend fun fetchMessageBody(
-        host: String,
-        port: Int,
-        email: String,
-        password: String,
-        msgNum: Int,
-        folderName: String = "INBOX"
-    ): Result<MailBody> = withContext(Dispatchers.IO) {
-        var store: Store? = null
-        var folder: Folder? = null
-        try {
-            store = openStore(host, port, email, password, isIdle = true)
-            folder = store.getFolder(folderName)
-            folder.open(Folder.READ_ONLY)
-
-            val rawMessage = folder.getMessage(msgNum)
-            val session = Session.getInstance(Properties())
-            val message = try {
-                val baos = java.io.ByteArrayOutputStream()
-                rawMessage.writeTo(baos)
-                MimeMessage(session, java.io.ByteArrayInputStream(baos.toByteArray()))
-            } catch (e: Exception) {
-                com.example.mailclient.MailLogger.w(MailApplication.appContext, "MailClient", "writeTo failed in fetchMessageBody, using rawMessage", e)
-                rawMessage
-            }
-
-            val attachments = mutableListOf<AttachmentInfo>()
-            var counter = 0
-            val (plain, html) = extractParts(message, attachments) { counter++ }
-
-            val plainText = (plain ?: html?.let { stripHtml(it) } ?: "").ifBlank { "(письмо не содержит текста)" }
-
-            val displayHtml = if (html != null) {
-                wrapHtml(html)
-            } else {
-                wrapHtml(escapeHtml(plainText).replace("\n", "<br>"))
-            }
-
-            Result.success(MailBody(displayHtml, plainText, attachments))
-        } catch (e: Exception) {
-            com.example.mailclient.MailLogger.e(MailApplication.appContext, "MailClient", "Error in fetchMessageBody (msgNum=$msgNum, folder=$folderName)", e)
-            Result.failure(e)
-        } finally {
-            try { folder?.close(false) } catch (_: Exception) {}
-            try { store?.close() } catch (_: Exception) {}
-        }
-    }
-
     suspend fun listFolders(
         host: String,
         port: Int,
@@ -873,109 +781,6 @@ object ImapConnector {
         } catch (e: Exception) {
             Result.failure(e)
         }
-    }
-
-    suspend fun moveMessage(
-        host: String,
-        port: Int,
-        email: String,
-        password: String,
-        msgNum: Int,
-        fromFolder: String,
-        toFolder: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        var store: Store? = null
-        var folder: Folder? = null
-        try {
-            store = openStore(host, port, email, password, isIdle = true)
-            folder = store.getFolder(fromFolder)
-            folder.open(Folder.READ_WRITE)
-
-            val message = folder.getMessage(msgNum)
-            val destFolder = store.getFolder(toFolder)
-            destFolder.open(Folder.READ_WRITE)
-            folder.copyMessages(arrayOf(message), destFolder)
-            message.setFlag(Flags.Flag.DELETED, true)
-            try { destFolder.close(false) } catch (_: Exception) {}
-
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            try { folder?.close(true) } catch (_: Exception) {}
-            try { store?.close() } catch (_: Exception) {}
-        }
-    }
-
-    suspend fun deleteMessage(
-        host: String,
-        port: Int,
-        email: String,
-        password: String,
-        msgNum: Int,
-        folderName: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        var store: Store? = null
-        var folder: Folder? = null
-        try {
-            store = openStore(host, port, email, password, isIdle = true)
-            folder = store.getFolder(folderName)
-            folder.open(Folder.READ_WRITE)
-
-            val message = folder.getMessage(msgNum)
-            message.setFlag(Flags.Flag.DELETED, true)
-
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            try { folder?.close(true) } catch (_: Exception) {}
-            try { store?.close() } catch (_: Exception) {}
-        }
-    }
-
-    suspend fun moveToSpam(
-        host: String,
-        port: Int,
-        email: String,
-        password: String,
-        msgNum: Int,
-        fromFolder: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        val foldersResult = listFolders(host, port, email, password)
-        val folders = foldersResult.getOrElse { return@withContext Result.failure(it) }
-
-        val spamFolder = folders.firstOrNull { name ->
-            isSpamFolder(name)
-        }
-
-        if (spamFolder == null) {
-            return@withContext Result.failure(Exception("Папка «Спам» не найдена в этом ящике"))
-        }
-
-        moveMessage(host, port, email, password, msgNum, fromFolder, spamFolder)
-    }
-
-    suspend fun moveToTrash(
-        host: String,
-        port: Int,
-        email: String,
-        password: String,
-        msgNum: Int,
-        fromFolder: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        val foldersResult = listFolders(host, port, email, password)
-        val folders = foldersResult.getOrElse { return@withContext Result.failure(it) }
-
-        val trashFolder = folders.firstOrNull { name ->
-            isTrashFolder(name)
-        }
-
-        if (trashFolder == null) {
-            return@withContext Result.failure(Exception("Папка «Корзина» не найдена в этом ящике"))
-        }
-
-        moveMessage(host, port, email, password, msgNum, fromFolder, trashFolder)
     }
 
     suspend fun moveMessageByUid(
@@ -1289,26 +1094,6 @@ object ImapConnector {
             Result.failure(e)
         } finally {
             try { folder?.close(true) } catch (_: Exception) {}
-            try { store?.close() } catch (_: Exception) {}
-        }
-    }
-
-    suspend fun fetchFolderCounts(
-        host: String, port: Int, email: String, password: String, folderName: String
-    ): Result<Pair<Int, Int>> = withContext(Dispatchers.IO) {
-        var store: Store? = null
-        var folder: Folder? = null
-        try {
-            store = openStore(host, port, email, password, isIdle = false)
-            folder = store.getFolder(folderName)
-            folder.open(Folder.READ_ONLY)
-            val total = folder.messageCount
-            val unread = folder.unreadMessageCount
-            Result.success(Pair(unread, total))
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            try { folder?.close(false) } catch (_: Exception) {}
             try { store?.close() } catch (_: Exception) {}
         }
     }

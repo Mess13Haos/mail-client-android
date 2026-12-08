@@ -184,15 +184,6 @@ object CredentialStore {
         return loadAccounts(context).firstOrNull { it.email.equals(activeEmail, ignoreCase = true) }
     }
 
-    fun updateLastNotifiedUid(context: Context, email: String, uid: Long) {
-        synchronized(storeLock) {
-            val accounts = loadAccounts(context).map { acc ->
-                if (acc.email.equals(email, ignoreCase = true)) acc.copy(lastNotifiedUid = uid) else acc
-            }
-            saveAccounts(context, accounts)
-        }
-    }
-
     fun getNotifiedUids(context: Context, email: String): Set<Long> {
         synchronized(storeLock) {
             val prefs = getPrefs(context)
@@ -207,39 +198,6 @@ object CredentialStore {
             } catch (_: Exception) {
                 emptySet()
             }
-        }
-    }
-
-    fun setNotifiedUids(context: Context, email: String, uids: Set<Long>) {
-        synchronized(storeLock) {
-            val array = JSONArray()
-            uids.forEach { array.put(it) }
-            getPrefs(context).edit().putString("notified_uids_${email.lowercase()}", array.toString()).apply()
-        }
-    }
-
-    fun getSeenMessageIds(context: Context, email: String): Set<String> {
-        synchronized(storeLock) {
-            val prefs = getPrefs(context)
-            val json = prefs.getString("seen_msg_ids_${email.lowercase()}", null) ?: return emptySet()
-            return try {
-                val array = JSONArray(json)
-                val result = mutableSetOf<String>()
-                for (i in 0 until array.length()) {
-                    result.add(array.getString(i))
-                }
-                result
-            } catch (_: Exception) {
-                emptySet()
-            }
-        }
-    }
-
-    fun setSeenMessageIds(context: Context, email: String, ids: Set<String>) {
-        synchronized(storeLock) {
-            val array = JSONArray()
-            ids.forEach { array.put(it) }
-            getPrefs(context).edit().putString("seen_msg_ids_${email.lowercase()}", array.toString()).apply()
         }
     }
 
@@ -266,23 +224,6 @@ object CredentialStore {
             } catch (_: Exception) {
                 emptyList()
             }
-        }
-    }
-
-    fun savePendingNotifications(context: Context, email: String, pending: List<PendingNotification>) {
-        synchronized(storeLock) {
-            val array = JSONArray()
-            pending.forEach { p ->
-                val obj = JSONObject().apply {
-                    put("email", p.email)
-                    put("uid", p.uid)
-                    put("from", p.from)
-                    put("subject", p.subject)
-                    put("messageId", p.messageId)
-                }
-                array.put(obj)
-            }
-            getPrefs(context).edit().putString("pending_notifs_${email.lowercase()}", array.toString()).apply()
         }
     }
 
@@ -321,87 +262,4 @@ object CredentialStore {
         }
     }
 
-    fun checkAndUpdateUidValidity(context: Context, email: String, folderName: String = "INBOX", newValidity: Long): Boolean {
-        if (newValidity <= 0L) return false
-        synchronized(storeLock) {
-            val prefs = getPrefs(context)
-            val key = "uid_validity_${email.lowercase()}_$folderName"
-            val oldValidity = prefs.getLong(key, 0L)
-            if (oldValidity != 0L && oldValidity != newValidity) {
-                setNotifiedUids(context, email, emptySet())
-                updateLastNotifiedUid(context, email, 0L)
-                prefs.edit().putLong(key, newValidity).apply()
-                return true
-            }
-            if (oldValidity == 0L) {
-                prefs.edit().putLong(key, newValidity).apply()
-            }
-            return false
-        }
-    }
-
-    internal fun reconcileNotificationState(
-        context: Context,
-        email: String,
-        unreadMessages: List<ImapConnector.NewMailInfo>?,
-        newlyReceivedMessages: List<ImapConnector.NewMailInfo>?
-    ): MailNotificationState.Reconciliation {
-        synchronized(storeLock) {
-            val notifiedUids = getNotifiedUids(context, email)
-            val seenMessageIds = getSeenMessageIds(context, email)
-
-            val reconciliation = MailNotificationState.reconcile(
-                previouslyNotifiedUids = notifiedUids,
-                seenMessageIds = seenMessageIds,
-                unreadMessages = unreadMessages,
-                newlyReceivedMessages = newlyReceivedMessages
-            )
-
-            setNotifiedUids(context, email, reconciliation.notifiedUids)
-            setSeenMessageIds(context, email, reconciliation.seenMessageIds)
-
-            val currentPending = getPendingNotifications(context, email).toMutableList()
-            reconciliation.notificationsToShow.forEach { mail ->
-                if (currentPending.none { it.uid == mail.uid }) {
-                    currentPending.add(
-                        PendingNotification(
-                            email = email,
-                            uid = mail.uid,
-                            from = mail.from,
-                            subject = mail.subject,
-                            messageId = mail.messageId
-                        )
-                    )
-                }
-            }
-            savePendingNotifications(context, email, currentPending)
-
-            return reconciliation
-        }
-    }
-
-    fun processPendingNotifications(context: Context, email: String, presetLabel: String) {
-        synchronized(storeLock) {
-            val pending = getPendingNotifications(context, email)
-            if (pending.isEmpty()) return
-
-            val remaining = mutableListOf<PendingNotification>()
-            pending.forEach { p ->
-                val notificationId = MailNotificationState.notificationId(p.email, p.uid)
-                val success = NotificationHelper.showNewMailNotification(
-                    context = context,
-                    notificationId = notificationId,
-                    accountEmail = p.email,
-                    presetLabel = presetLabel,
-                    uid = p.uid,
-                    from = p.from,
-                    subject = p.subject
-                )
-                if (!success) {
-                    remaining.add(p)
-                }
-            }
-            savePendingNotifications(context, email, remaining)
-        }
-    }
 }

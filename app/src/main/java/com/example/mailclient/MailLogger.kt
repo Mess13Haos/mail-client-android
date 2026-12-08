@@ -114,28 +114,4 @@ object MailLogger {
         writeToFile(context, tag, message, throwable)
         android.util.Log.e(tag, message, throwable)
     }
-
-    /**
-     * Возвращает File текущего лог-файла (для ADB pull / run-as cat).
-     */
-    fun getLogFile(): File? = logFile
-
-    /**
-     * Читает содержимое лог-файла как строку.
-     */
-    fun readLogs(): String {
-        val file = logFile ?: return "Лог-файл не найден"
-        return if (file.exists()) file.readText() else "Лог-файл пуст или не создан"
-    }
-
-    /**
-     * Очищает лог-файл.
-     */
-    fun clearLogs() {
-        synchronized(lock) {
-            logFile?.delete()
-            rotatedFile?.delete()
-        }
-    }
-
 }
