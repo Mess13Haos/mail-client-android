@@ -3,64 +3,56 @@ package com.example.mailclient
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import androidx.work.Constraints
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 
+/**
+ * Принимает нажатие на действие уведомления и ставит задачу WorkManager.
+ *
+ * Сам IMAP-логин здесь не выполняется: BroadcastReceiver живёт ~10 секунд (goAsync),
+ * чего на мобильной сети не хватает. Worker дождётся соединения и повторит попытку.
+ */
 class NotificationActionReceiver : BroadcastReceiver() {
+
     override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        if (action != NotificationHelper.ACTION_MARK_READ &&
+            action != NotificationHelper.ACTION_SPAM &&
+            action != NotificationHelper.ACTION_DELETE
+        ) return
+
         val email = intent.getStringExtra(NotificationHelper.EXTRA_EMAIL) ?: return
         val presetLabel = intent.getStringExtra(NotificationHelper.EXTRA_PRESET_LABEL) ?: return
         val uid = intent.getLongExtra(NotificationHelper.EXTRA_UID, -1L)
         if (uid < 0) return
 
-        val account = CredentialStore.loadAccounts(context).firstOrNull { it.email.equals(email, ignoreCase = true) }
-            ?: return
-        val preset = ImapConnector.presets.firstOrNull {
-            it.label.equals(presetLabel, ignoreCase = true) ||
-            presetLabel.startsWith(it.label, ignoreCase = true) ||
-            it.label.startsWith(presetLabel, ignoreCase = true)
-        } ?: ImapConnector.presets.firstOrNull { it.label.startsWith("Свой сервер") } ?: ImapConnector.presets[0]
+        val data = Data.Builder()
+            .putString(NotificationActionWorker.KEY_ACTION, action)
+            .putString(NotificationHelper.EXTRA_EMAIL, email)
+            .putString(NotificationHelper.EXTRA_PRESET_LABEL, presetLabel)
+            .putLong(NotificationHelper.EXTRA_UID, uid)
+            .build()
 
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val result = when (intent.action) {
-                    NotificationHelper.ACTION_MARK_READ -> {
-                        ImapConnector.markAsReadByUid(
-                            preset.host, preset.port, account.email, account.password, uid
-                        )
-                    }
-                    NotificationHelper.ACTION_SPAM -> {
-                        ImapConnector.moveToSpamByUid(
-                            preset.host, preset.port, account.email, account.password, uid
-                        )
-                    }
-                    NotificationHelper.ACTION_DELETE -> {
-                        ImapConnector.moveToTrashByUid(
-                            preset.host, preset.port, account.email, account.password, uid
-                        )
-                    }
-                    else -> null
-                }
-                if (result?.isSuccess == true) {
-                    NotificationHelper.dismissNotification(context, account.email, uid)
-                } else if (result?.isFailure == true) {
-                    val exception = result.exceptionOrNull()
-                    val message = exception?.message ?: ""
-                    val isNotFound = listOf("не найден", "не найдено", "not found", "message not found")
-                        .any { message.lowercase().contains(it) }
-                    if (isNotFound) {
-                        // Письма уже нет на сервере (удалено/перемещено с другого устройства),
-                        // но карточку всё равно убираем из шторки и очищаем локальное состояние.
-                        NotificationHelper.dismissNotification(context, account.email, uid)
-                    } else {
-                        com.example.mailclient.MailLogger.e(context, "NotificationActionReceiver", "Failed to process ${intent.action} for ${account.email}, UID $uid", exception)
-                    }
-                }
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        val request = OneTimeWorkRequestBuilder<NotificationActionWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .setInputData(data)
+            .build()
+
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            workName(action, email, uid),
+            ExistingWorkPolicy.KEEP,
+            request
+        )
     }
+
+    private fun workName(action: String, email: String, uid: Long): String =
+        "notif_action_${action.substringAfterLast('.')}_${email.hashCode()}_$uid"
 }
