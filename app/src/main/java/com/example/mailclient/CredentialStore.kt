@@ -10,6 +10,8 @@ object CredentialStore {
     private const val PREFS_NAME = "secure_mail_prefs"
     private const val KEY_ACCOUNTS = "accounts_json"
     private const val KEY_ACTIVE_EMAIL = "active_email"
+    private const val FALLBACK_STATUS_PREFS = "credential_store_status"
+    private const val KEY_PLAINTEXT_FALLBACK = "plaintext_fallback"
 
     private val storeLock = Any()
 
@@ -57,21 +59,67 @@ object CredentialStore {
                 return doubleCheck
             }
             val prefs = try {
-                val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-                EncryptedSharedPreferences.create(
-                    PREFS_NAME,
-                    masterKeyAlias,
-                    context.applicationContext,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                val encrypted = createEncryptedPrefs(context)
+                markPlaintextFallback(context, false)
+                encrypted
+            } catch (first: Throwable) {
+                MailLogger.e(
+                    context,
+                    "CredentialStore",
+                    "EncryptedSharedPreferences unavailable, retrying once",
+                    first
                 )
-            } catch (_: Throwable) {
-                context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                try {
+                    val encrypted = createEncryptedPrefs(context)
+                    markPlaintextFallback(context, false)
+                    encrypted
+                } catch (second: Throwable) {
+                    // Fallback оставляет приложение рабочим на устройствах с битым
+                    // AndroidKeyStore, но пароли в таком файле лежат открытым текстом.
+                    // Раньше это случалось молча — теперь видно в логе и по флагу.
+                    MailLogger.e(
+                        context,
+                        "CredentialStore",
+                        "Falling back to UNENCRYPTED SharedPreferences: passwords are stored in plain text",
+                        second
+                    )
+                    markPlaintextFallback(context, true)
+                    context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                }
             }
             cachedPrefs = prefs
             return prefs
         }
     }
+
+    private fun createEncryptedPrefs(context: Context): android.content.SharedPreferences {
+        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        return EncryptedSharedPreferences.create(
+            PREFS_NAME,
+            masterKeyAlias,
+            context.applicationContext,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    // Флаг лежит в отдельном незашифрованном файле: писать его в PREFS_NAME нельзя,
+    // обычная запись повредила бы зашифрованный XML.
+    private fun markPlaintextFallback(context: Context, enabled: Boolean) {
+        runCatching {
+            fallbackStatusPrefs(context).edit().putBoolean(KEY_PLAINTEXT_FALLBACK, enabled).apply()
+        }
+    }
+
+    /**
+     * true, если пароли приходится хранить без шифрования (битый AndroidKeyStore).
+     * UI может показать это пользователю вместо тихой деградации защиты.
+     */
+    fun isUsingPlaintextFallback(context: Context): Boolean =
+        fallbackStatusPrefs(context).getBoolean(KEY_PLAINTEXT_FALLBACK, false)
+
+    private fun fallbackStatusPrefs(context: Context): android.content.SharedPreferences =
+        context.applicationContext.getSharedPreferences(FALLBACK_STATUS_PREFS, Context.MODE_PRIVATE)
 
     fun loadAccounts(context: Context): List<SavedAccount> {
         synchronized(storeLock) {
@@ -148,7 +196,11 @@ object CredentialStore {
             saveAccounts(context, accounts)
             setActiveEmail(context, email)
         }
-        try { ImapIdleService.start(context) } catch (_: Throwable) {}
+        try {
+            ImapIdleService.start(context)
+        } catch (t: Throwable) {
+            MailLogger.w(context, "CredentialStore", "Не удалось запустить ImapIdleService", t)
+        }
     }
 
     fun removeAccount(context: Context, email: String) {
@@ -160,9 +212,17 @@ object CredentialStore {
             }
         }
         if (loadAccounts(context).isEmpty()) {
-            try { ImapIdleService.stop(context) } catch (_: Throwable) {}
+            try {
+                ImapIdleService.stop(context)
+            } catch (t: Throwable) {
+                MailLogger.w(context, "CredentialStore", "Не удалось остановить ImapIdleService", t)
+            }
         } else {
-            try { ImapIdleService.start(context) } catch (_: Throwable) {}
+            try {
+                ImapIdleService.start(context)
+            } catch (t: Throwable) {
+                MailLogger.w(context, "CredentialStore", "Не удалось запустить ImapIdleService", t)
+            }
         }
     }
 
