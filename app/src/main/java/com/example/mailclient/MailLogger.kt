@@ -30,7 +30,9 @@ object MailLogger {
     private var isInitialized = false
     private val lock = Any()
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    private val dateFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    }
 
     /**
      * Инициализирует логгер. Вызывается один раз из MailApplication.onCreate().
@@ -71,7 +73,7 @@ object MailLogger {
     }
 
     private fun formatMessage(tag: String, message: String, throwable: Throwable?): String {
-        val time = dateFormat.format(Date())
+        val time = dateFormat.get()!!.format(Date())
         val throwablePart = if (throwable != null) {
             val sw = java.io.StringWriter()
             val pw = java.io.PrintWriter(sw)

@@ -5,7 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class MailDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+class MailDatabaseHelper private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION) {
 
     data class PendingNotificationEvent(
         val eventKey: String,
@@ -323,5 +324,13 @@ class MailDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_
     companion object {
         private const val DATABASE_NAME = "mail_sync_repository.db"
         private const val DATABASE_VERSION = 2
+
+        @Volatile
+        private var instance: MailDatabaseHelper? = null
+
+        fun getInstance(context: Context): MailDatabaseHelper =
+            instance ?: synchronized(this) {
+                instance ?: MailDatabaseHelper(context.applicationContext).also { instance = it }
+            }
     }
 }

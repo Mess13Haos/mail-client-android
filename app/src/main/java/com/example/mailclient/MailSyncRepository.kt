@@ -16,7 +16,7 @@ class MailSyncRepository(context: Context) {
 
     private val appContext = context.applicationContext
 
-    val dbHelper = MailDatabaseHelper(appContext)
+    val dbHelper = MailDatabaseHelper.getInstance(appContext)
 
     fun getAuthoritativeLastNotifiedUid(accountEmail: String, folderName: String = "INBOX"): Long {
         val db = dbHelper.readableDatabase

@@ -24,7 +24,9 @@ import java.util.Locale
 object CrashHandler {
 
     private const val CRASH_FILE_NAME = "mailclient_crash.log"
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    private val dateFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    }
 
     private var defaultHandler: Thread.UncaughtExceptionHandler? = null
 
@@ -44,7 +46,7 @@ object CrashHandler {
     private fun writeCrashToFile(context: Context, thread: Thread, throwable: Throwable) {
         val filesDir = context.filesDir
         val crashFile = File(filesDir, CRASH_FILE_NAME)
-        val time = dateFormat.format(Date())
+        val time = dateFormat.get()!!.format(Date())
 
         val sw = StringWriter()
         val pw = PrintWriter(sw)
