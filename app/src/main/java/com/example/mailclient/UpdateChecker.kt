@@ -8,12 +8,15 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicBoolean
 
 object UpdateChecker {
 
@@ -89,31 +92,61 @@ object UpdateChecker {
     }
 
     fun downloadAndInstall(context: Context, downloadUrl: String, onStarted: () -> Unit) {
-        val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        // Receiver регистрируется на applicationContext: раньше он держал ссылку на
+        // Activity и оставался зарегистрированным навсегда, если загрузка падала
+        // или была отменена (ACTION_DOWNLOAD_COMPLETE тогда не приходит).
+        val appContext = context.applicationContext
+        val downloadManager = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val request = DownloadManager.Request(Uri.parse(downloadUrl))
             .setTitle("Обновление MailClient")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "update.apk")
+            .setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_DOWNLOADS, "update.apk")
 
         val downloadId = downloadManager.enqueue(request)
         onStarted()
 
+        val unregistered = AtomicBoolean(false)
+        val handler = Handler(Looper.getMainLooper())
+        val holder = arrayOfNulls<BroadcastReceiver>(1)
+        val release: () -> Unit = {
+            if (unregistered.compareAndSet(false, true)) {
+                holder[0]?.let { runCatching { appContext.unregisterReceiver(it) } }
+            }
+        }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
-                val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
-                if (id == downloadId) {
-                    val uri = downloadManager.getUriForDownloadedFile(downloadId)
-                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(installIntent)
-                    context.unregisterReceiver(this)
+                val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+                if (id != downloadId) return
+                release()
+                val uri = downloadManager.getUriForDownloadedFile(downloadId)
+                if (uri == null) {
+                    MailLogger.e(appContext, "UpdateChecker", "Downloaded APK is missing (id $downloadId)", null)
+                    return
                 }
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching { appContext.startActivity(installIntent) }
+                    .onFailure { MailLogger.e(appContext, "UpdateChecker", "Cannot open installer", it) }
             }
         }
 
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        holder[0] = receiver
+        ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Страховка: если загрузка отменена или упала, широковещательное сообщение не
+        // придёт и receiver висел бы в процессе до смерти приложения.
+        handler.postDelayed(
+            {
+                if (!unregistered.get()) {
+                    release()
+                    MailLogger.w(appContext, "UpdateChecker", "Download $downloadId did not finish, receiver released")
+                }
+            },
+            RECEIVER_RELEASE_TIMEOUT_MS
+        )
     }
+
+    private const val RECEIVER_RELEASE_TIMEOUT_MS = 10L * 60L * 1000L
 }
