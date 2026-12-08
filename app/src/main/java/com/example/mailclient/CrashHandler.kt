@@ -53,6 +53,7 @@ object CrashHandler {
         val crashReport = buildString {
             append("=== CRASH REPORT ===\n")
             append("Time: $time\n")
+            @Suppress("DEPRECATION")
             append("Thread: ${thread.name} (id=${thread.id})\n")
             append("Device: ${Build.MANUFACTURER} ${Build.MODEL} (API ${Build.VERSION.SDK_INT})\n")
             append("App: com.example.mailclient\n")

@@ -117,7 +117,7 @@ class ImapIdleService : Service() {
         accountJobs.clear()
         monitoringStarted = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            stopForeground(true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
         }
         stopSelf()
     }
