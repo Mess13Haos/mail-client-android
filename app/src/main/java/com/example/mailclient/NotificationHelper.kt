@@ -9,6 +9,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
@@ -67,27 +68,47 @@ object NotificationHelper {
     }
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val soundUriStr = ThemeStore.getNotificationSoundUri(context)
-                val soundUri = if (soundUriStr.isNotBlank()) Uri.parse(soundUriStr) else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val soundUri = resolveSoundUri(context)
+        val existing = manager.getNotificationChannel(CHANNEL_ID)
+        if (existing == null) {
+            manager.createNotificationChannel(buildChannel(soundUri))
+            return
+        }
+        // Система не разрешает менять настройки уже созданного канала. Если звук,
+        // выбранный в настройках приложения, отличается от звука канала, канал нужно
+        // пересоздать — иначе выбранный рингтон молча игнорировался.
+        // Побочный эффект: пользовательские правки этого канала (важность) сбросятся.
+        if (existing.sound != soundUri) {
+            manager.deleteNotificationChannel(CHANNEL_ID)
+            manager.createNotificationChannel(buildChannel(soundUri))
+        }
+    }
 
-                val audioAttributes = AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                    .build()
+    private fun resolveSoundUri(context: Context): Uri {
+        val soundUriStr = ThemeStore.getNotificationSoundUri(context)
+        return if (soundUriStr.isNotBlank()) {
+            Uri.parse(soundUriStr)
+        } else {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }
+    }
 
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "Новые письма",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    setSound(soundUri, audioAttributes)
-                    enableVibration(true)
-                }
-                manager.createNotificationChannel(channel)
-            }
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun buildChannel(soundUri: Uri): NotificationChannel {
+        val audioAttributes = AudioAttributes.Builder()
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .build()
+
+        return NotificationChannel(
+            CHANNEL_ID,
+            "Новые письма",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            setSound(soundUri, audioAttributes)
+            enableVibration(true)
         }
     }
 
