@@ -14,10 +14,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ComposeScreen(
-    smtpHost: String,
-    smtpPort: Int,
-    fromEmail: String,
-    password: String,
+    session: MailAccountSession,
     prefill: ComposePrefill,
     onBack: () -> Unit,
     onSent: () -> Unit
@@ -82,8 +79,8 @@ fun ComposeScreen(
                 errorText = ""
                 scope.launch {
                     val result = SmtpConnector.sendMail(
-                        smtpHost = smtpHost, smtpPort = smtpPort,
-                        fromEmail = fromEmail, password = password,
+                        smtpHost = session.smtpHost, smtpPort = session.smtpPort,
+                        fromEmail = session.email, password = session.password,
                         toEmail = to, subject = subject, body = body
                     )
                     isSending = false

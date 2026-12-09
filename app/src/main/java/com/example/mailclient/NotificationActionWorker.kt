@@ -25,12 +25,7 @@ class NotificationActionWorker(context: Context, params: WorkerParameters) :
             .firstOrNull { it.email.equals(email, ignoreCase = true) }
             ?: return Result.failure()
 
-        val preset = ImapConnector.presets.firstOrNull {
-            it.label.equals(presetLabel, ignoreCase = true) ||
-                presetLabel.startsWith(it.label, ignoreCase = true) ||
-                it.label.startsWith(presetLabel, ignoreCase = true)
-        } ?: ImapConnector.presets.firstOrNull { it.label.startsWith("Свой сервер") }
-            ?: ImapConnector.presets[0]
+        val preset = MailAccountSession.presetFor(presetLabel)
 
         // Сохранённые хост/порт аккаунта важнее пресета: для «Своего сервера»
         // в пресете host пустой, и раньше действия уведомления там не работали.

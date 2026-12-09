@@ -80,12 +80,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
         }
     }
     var screen by remember { mutableStateOf<Screen>(Screen.CheckingSavedLogin) }
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableIntStateOf(993) }
-    var smtpHost by remember { mutableStateOf("") }
-    var smtpPort by remember { mutableIntStateOf(465) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var session by remember { mutableStateOf<MailAccountSession?>(null) }
     var currentFolder by remember { mutableStateOf("INBOX") }
     var mailboxReloadKey by remember { mutableIntStateOf(0) }
     var savedLoginError by remember { mutableStateOf("") }
@@ -104,15 +99,8 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
     }
     val colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme()
 
-    fun applyAccount(
-        preset: ImapConnector.ServerPreset,
-        e: String,
-        pass: String,
-        folder: String = "INBOX"
-    ) {
-        host = preset.host; port = preset.port
-        smtpHost = preset.smtpHost; smtpPort = preset.smtpPort
-        email = e; password = pass
+    fun applySession(next: MailAccountSession, folder: String = "INBOX") {
+        session = next
         currentFolder = folder
         mailboxReloadKey++
     }
@@ -147,21 +135,17 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
         if (active == null) {
             screen = Screen.PasswordLogin
         } else {
-            val preset = ImapConnector.presets.firstOrNull {
-                it.label.equals(active.presetLabel, ignoreCase = true) ||
-                active.presetLabel.startsWith(it.label, ignoreCase = true) ||
-                it.label.startsWith(active.presetLabel, ignoreCase = true)
-            } ?: ImapConnector.presets.firstOrNull { it.label.startsWith("Свой сервер") } ?: ImapConnector.presets[0]
+            val activeSession = MailAccountSession.from(context, active)
 
             if (target != null) {
                 val headerResult = ImapConnector.fetchHeaderByUid(
-                    preset.host, preset.port, active.email, active.password, target.uid, target.folder
+                    activeSession.host, activeSession.port, activeSession.email, activeSession.password, target.uid, target.folder
                 )
                 headerResult.fold(
                     onSuccess = { header ->
-                        applyAccount(preset, active.email, active.password, target.folder)
+                        applySession(activeSession, target.folder)
                         val readResult = ImapConnector.markAsReadByUid(
-                            preset.host, preset.port, active.email, active.password, target.uid, target.folder
+                            activeSession.host, activeSession.port, activeSession.email, activeSession.password, target.uid, target.folder
                         )
                         if (readResult.isSuccess) {
                             NotificationHelper.dismissNotification(context, active.email, target.uid)
@@ -176,13 +160,13 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                     },
                     onFailure = {
                         val result = ImapConnector.fetchMessages(
-                            host = preset.host, port = preset.port,
-                            email = active.email, password = active.password, offset = 0,
-                            folderName = target.folder
+                            host = activeSession.host, port = activeSession.port,
+                            email = activeSession.email, password = activeSession.password,
+                            offset = 0, folderName = target.folder
                         )
                         result.fold(
                             onSuccess = {
-                                applyAccount(preset, active.email, active.password, target.folder)
+                                applySession(activeSession, target.folder)
                                 screen = Screen.Mailbox
                             },
                             onFailure = {
@@ -194,12 +178,12 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                 )
             } else {
                 val result = ImapConnector.fetchMessages(
-                    host = preset.host, port = preset.port,
-                    email = active.email, password = active.password, offset = 0
+                    host = activeSession.host, port = activeSession.port,
+                    email = activeSession.email, password = activeSession.password, offset = 0
                 )
                 result.fold(
                     onSuccess = {
-                        applyAccount(preset, active.email, active.password)
+                        applySession(activeSession)
                         screen = Screen.Mailbox
                     },
                     onFailure = {
@@ -223,6 +207,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
         }
     }
 
+    val currentSession = session
     MaterialTheme(colorScheme = colorScheme) {
         Surface(color = MaterialTheme.colorScheme.background) {
             when (val current = screen) {
@@ -256,12 +241,22 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                         } catch (e: Exception) {
                             com.example.mailclient.MailLogger.e(context, "MainActivity", "Cannot start idle foreground service after login", e)
                         }
-                        applyAccount(preset, e, pass)
+                        applySession(
+                            MailAccountSession(
+                                context = context,
+                                presetLabel = preset.label,
+                                email = e,
+                                host = preset.host,
+                                port = preset.port,
+                                smtpHost = preset.smtpHost,
+                                smtpPort = preset.smtpPort
+                            )
+                        )
                         screen = Screen.Mailbox
                     }
                 )
-                is Screen.Mailbox -> MailboxScreen(
-                    host = host, port = port, email = email, password = password,
+                is Screen.Mailbox -> if (currentSession != null) MailboxScreen(
+                    session = currentSession,
                     folderName = currentFolder,
                     reloadKey = mailboxReloadKey,
                     onOpenAccounts = { accountListError = ""; screen = Screen.AccountList },
@@ -278,8 +273,8 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                     },
                     onBack = { screen = Screen.Mailbox }
                 )
-                is Screen.MessageView -> MessageScreen(
-                    host = host, port = port, email = email, password = password,
+                is Screen.MessageView -> if (currentSession != null) MessageScreen(
+                    session = currentSession,
                     header = current.header,
                     folderName = currentFolder,
                     onBack = { screen = Screen.Mailbox },
@@ -289,8 +284,8 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                     },
                     onReplyOrForward = { prefill -> screen = Screen.Compose(prefill) }
                 )
-                is Screen.FolderList -> FolderListScreen(
-                    host = host, port = port, email = email, password = password,
+                is Screen.FolderList -> if (currentSession != null) FolderListScreen(
+                    session = currentSession,
                     onSelectFolder = { folder ->
                         currentFolder = folder
                         mailboxReloadKey++
@@ -298,34 +293,32 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                     },
                     onBack = { screen = Screen.Mailbox }
                 )
-                is Screen.Compose -> ComposeScreen(
-                    smtpHost = smtpHost, smtpPort = smtpPort,
-                    fromEmail = email, password = password,
+                is Screen.Compose -> if (currentSession != null) ComposeScreen(
+                    session = currentSession,
                     prefill = current.prefill,
                     onBack = { screen = Screen.Mailbox },
                     onSent = { screen = Screen.Mailbox }
                 )
                 is Screen.AccountList -> AccountListScreen(
                     accounts = CredentialStore.loadAccounts(context),
-                    activeEmail = email,
+                    activeEmail = currentSession?.email ?: "",
                     errorText = accountListError,
                     isBusy = isSwitchingAccount,
                     onSelectAccount = { account ->
-                        if (!account.email.equals(email, ignoreCase = true)) {
+                        if (!account.email.equals(session?.email, ignoreCase = true)) {
                             isSwitchingAccount = true
                             accountListError = ""
                             scope.launch {
-                                val preset = ImapConnector.presets.firstOrNull { it.label == account.presetLabel }
-                                    ?: ImapConnector.presets[0]
+                                val nextSession = MailAccountSession.from(context, account)
                                 val result = ImapConnector.fetchMessages(
-                                    host = preset.host, port = preset.port,
-                                    email = account.email, password = account.password, offset = 0
+                                    host = nextSession.host, port = nextSession.port,
+                                    email = nextSession.email, password = nextSession.password, offset = 0
                                 )
                                 isSwitchingAccount = false
                                 result.fold(
                                     onSuccess = {
                                         CredentialStore.setActiveEmail(context, account.email)
-                                        applyAccount(preset, account.email, account.password)
+                                        applySession(nextSession)
                                         screen = Screen.Mailbox
                                     },
                                     onFailure = {
@@ -340,23 +333,22 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                     onAddAccount = { screen = Screen.PasswordLogin },
                     onRemoveAccount = { account ->
                         CredentialStore.removeAccount(context, account.email)
-                        if (account.email.equals(email, ignoreCase = true)) {
+                        if (account.email.equals(session?.email, ignoreCase = true)) {
                             val next = CredentialStore.getActiveAccount(context)
                             if (next == null) {
-                                email = ""
+                                session = null
                                 screen = Screen.PasswordLogin
                             } else {
                                 isSwitchingAccount = true
                                 scope.launch {
-                                    val preset = ImapConnector.presets.firstOrNull { it.label == next.presetLabel }
-                                        ?: ImapConnector.presets[0]
+                                    val nextSession = MailAccountSession.from(context, next)
                                     val result = ImapConnector.fetchMessages(
-                                        host = preset.host, port = preset.port,
-                                        email = next.email, password = next.password, offset = 0
+                                        host = nextSession.host, port = nextSession.port,
+                                        email = nextSession.email, password = nextSession.password, offset = 0
                                     )
                                     isSwitchingAccount = false
                                     result.fold(
-                                        onSuccess = { applyAccount(preset, next.email, next.password) },
+                                        onSuccess = { applySession(nextSession) },
                                         onFailure = { accountListError = "Не удалось войти в ${next.email}: ${it.message}" }
                                     )
                                 }

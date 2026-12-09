@@ -54,16 +54,16 @@ private fun CompactActionButton(
 
 @Composable
 fun MessageScreen(
-    host: String,
-    port: Int,
-    email: String,
-    password: String,
+    session: MailAccountSession,
     header: ImapConnector.MailHeader,
     folderName: String,
     onBack: () -> Unit,
     onActionDone: () -> Unit,
     onReplyOrForward: (ComposePrefill) -> Unit
 ) {
+    val host = session.host
+    val port = session.port
+    val email = session.email
     var body by remember { mutableStateOf(ImapConnector.MailBody("", "")) }
     var showPlainText by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
@@ -85,7 +85,7 @@ fun MessageScreen(
 
     LaunchedEffect(header.uid) {
         val result = ImapConnector.fetchMessageBodyByUid(
-            host = host, port = port, email = email, password = password,
+            host = host, port = port, email = email, password = session.password,
             uid = header.uid, folderName = folderName
         )
         isLoading = false
@@ -107,9 +107,9 @@ fun MessageScreen(
         pendingAction = PendingAction.DELETE
         scope.launch {
             val result = if (ImapConnector.isTrashFolder(folderName)) {
-                ImapConnector.deleteMessageByUid(host, port, email, password, header.uid, folderName)
+                ImapConnector.deleteMessageByUid(host, port, email, session.password, header.uid, folderName)
             } else {
-                ImapConnector.moveToTrashByUid(host, port, email, password, header.uid, folderName)
+                ImapConnector.moveToTrashByUid(host, port, email, session.password, header.uid, folderName)
             }
             pendingAction = PendingAction.NONE
             result.fold(
@@ -122,7 +122,7 @@ fun MessageScreen(
     fun runRestore() {
         pendingAction = PendingAction.RESTORE
         scope.launch {
-            val result = ImapConnector.restoreFromTrashByUid(host, port, email, password, header.uid, folderName)
+            val result = ImapConnector.restoreFromTrashByUid(host, port, email, session.password, header.uid, folderName)
             pendingAction = PendingAction.NONE
             result.fold(
                 onSuccess = { onActionDone() },
@@ -134,7 +134,7 @@ fun MessageScreen(
     fun runSpam() {
         pendingAction = PendingAction.SPAM
         scope.launch {
-            val result = ImapConnector.moveToSpamByUid(host, port, email, password, header.uid, folderName)
+            val result = ImapConnector.moveToSpamByUid(host, port, email, session.password, header.uid, folderName)
             pendingAction = PendingAction.NONE
             result.fold(
                 onSuccess = { onActionDone() },
@@ -216,7 +216,7 @@ fun MessageScreen(
                         showMoveDialog = true
                         pendingAction = PendingAction.MOVE
                         scope.launch {
-                            val result = ImapConnector.listFolders(host, port, email, password)
+                            val result = ImapConnector.listFolders(host, port, email, session.password)
                             pendingAction = PendingAction.NONE
                             result.fold(
                                 onSuccess = { folders -> folderOptions = folders.filter { it != folderName } },
@@ -276,7 +276,7 @@ fun MessageScreen(
                         onClick = {
                             isDownloading = true
                             scope.launch {
-                                val result = ImapConnector.downloadAttachmentByUid(host, port, email, password, header.uid, folderName, att.index)
+                                val result = ImapConnector.downloadAttachmentByUid(host, port, email, session.password, header.uid, folderName, att.index)
                                 isDownloading = false
                                 result.fold(
                                     onSuccess = { (fileName, bytes) ->
@@ -379,7 +379,7 @@ fun MessageScreen(
                                     pendingAction = PendingAction.MOVE
                                     scope.launch {
                                         val result = ImapConnector.moveMessageByUid(
-                                            host = host, port = port, email = email, password = password,
+                                            host = host, port = port, email = email, password = session.password,
                                             uid = header.uid, fromFolder = folderName, toFolder = folder
                                         )
                                         pendingAction = PendingAction.NONE

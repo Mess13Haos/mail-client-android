@@ -16,13 +16,13 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun FolderListScreen(
-    host: String,
-    port: Int,
-    email: String,
-    password: String,
+    session: MailAccountSession,
     onSelectFolder: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    val host = session.host
+    val port = session.port
+    val email = session.email
     var folders by remember { mutableStateOf(listOf<String>()) }
     var folderCounts by remember { mutableStateOf(mapOf<String, Pair<Int, Int>>()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -30,12 +30,12 @@ fun FolderListScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        val result = ImapConnector.listFolders(host, port, email, password)
+        val result = ImapConnector.listFolders(host, port, email, session.password)
         isLoading = false
         result.fold(
             onSuccess = { list ->
                 folders = list
-                val batchRes = ImapConnector.fetchFolderCountsBatch(host, port, email, password, list)
+                val batchRes = ImapConnector.fetchFolderCountsBatch(host, port, email, session.password, list)
                 folderCounts = batchRes.getOrDefault(emptyMap())
             },
             onFailure = { errorText = "Ошибка: ${it.message}" }

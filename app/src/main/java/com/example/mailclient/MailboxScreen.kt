@@ -28,10 +28,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun MailboxScreen(
-    host: String,
-    port: Int,
-    email: String,
-    password: String,
+    session: MailAccountSession,
     folderName: String,
     reloadKey: Int,
     onOpenAccounts: () -> Unit,
@@ -41,6 +38,9 @@ fun MailboxScreen(
     onCompose: () -> Unit
 ) {
     val context = LocalContext.current
+    val host = session.host
+    val port = session.port
+    val email = session.email
     var offset by remember { mutableIntStateOf(0) }
     var totalCount by remember { mutableIntStateOf(0) }
     var messages by remember { mutableStateOf(listOf<ImapConnector.MailHeader>()) }
@@ -60,7 +60,7 @@ fun MailboxScreen(
         errorText = ""
         scope.launch {
             val result = ImapConnector.fetchMessages(
-                host = host, port = port, email = email, password = password,
+                host = host, port = port, email = email, password = session.password,
                 offset = newOffset, limit = pageSize, folderName = folderName
             )
             isLoading = false
@@ -83,9 +83,9 @@ fun MailboxScreen(
         scope.launch {
             isLoading = true
             val result = if (ImapConnector.isTrashFolder(folderName) || ImapConnector.isSpamFolder(folderName)) {
-                ImapConnector.deleteMessageByUid(host, port, email, password, uid, folderName)
+                ImapConnector.deleteMessageByUid(host, port, email, session.password, uid, folderName)
             } else {
-                ImapConnector.moveToTrashByUid(host, port, email, password, uid, folderName)
+                ImapConnector.moveToTrashByUid(host, port, email, session.password, uid, folderName)
             }
             isLoading = false
             result.fold(
@@ -102,14 +102,14 @@ fun MailboxScreen(
             }
             ThemeStore.GestureAction.MARK_READ -> {
                 scope.launch {
-                    ImapConnector.markAsReadByUid(host, port, email, password, mail.uid, folderName)
+                    ImapConnector.markAsReadByUid(host, port, email, session.password, mail.uid, folderName)
                     loadPage(offset)
                 }
             }
             ThemeStore.GestureAction.SPAM -> {
                 scope.launch {
                     isLoading = true
-                    ImapConnector.moveToSpamByUid(host, port, email, password, mail.uid, folderName)
+                    ImapConnector.moveToSpamByUid(host, port, email, session.password, mail.uid, folderName)
                     loadPage(offset)
                 }
             }
@@ -346,7 +346,7 @@ fun MailboxScreen(
                         onClick = {
                             selectedMailForMenu = null
                             scope.launch {
-                                ImapConnector.markAsReadByUid(host, port, email, password, mailForMenu.uid, folderName)
+                                ImapConnector.markAsReadByUid(host, port, email, session.password, mailForMenu.uid, folderName)
                                 loadPage(offset)
                             }
                         },
@@ -359,7 +359,7 @@ fun MailboxScreen(
                             selectedMailForMenu = null
                             scope.launch {
                                 isLoading = true
-                                ImapConnector.moveToSpamByUid(host, port, email, password, mailForMenu.uid, folderName)
+                                ImapConnector.moveToSpamByUid(host, port, email, session.password, mailForMenu.uid, folderName)
                                 loadPage(offset)
                             }
                         },
@@ -394,7 +394,7 @@ fun MailboxScreen(
                     showClearConfirm = false
                     scope.launch {
                         isLoading = true
-                        ImapConnector.clearFolder(host, port, email, password, folderName)
+                        ImapConnector.clearFolder(host, port, email, session.password, folderName)
                         loadPage(0)
                     }
                 }) { Text("Очистить", color = MaterialTheme.colorScheme.error) }
