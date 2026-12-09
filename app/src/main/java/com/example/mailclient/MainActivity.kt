@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -79,13 +80,14 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
             }
         }
     }
-    var screen by remember { mutableStateOf<Screen>(Screen.CheckingSavedLogin) }
-    var session by remember { mutableStateOf<MailAccountSession?>(null) }
-    var currentFolder by remember { mutableStateOf("INBOX") }
-    var mailboxReloadKey by remember { mutableIntStateOf(0) }
-    var savedLoginError by remember { mutableStateOf("") }
-    var accountListError by remember { mutableStateOf("") }
-    var isSwitchingAccount by remember { mutableStateOf(false) }
+    val viewModel: MailViewModel = viewModel()
+    var screen by viewModel::screen
+    var session by viewModel::session
+    var currentFolder by viewModel::currentFolder
+    var mailboxReloadKey by viewModel::mailboxReloadKey
+    var savedLoginError by viewModel::savedLoginError
+    var accountListError by viewModel::accountListError
+    var isSwitchingAccount by viewModel::isSwitchingAccount
     var updateInfo by remember { mutableStateOf<UpdateChecker.ReleaseInfo?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var isDownloading by remember { mutableStateOf(false) }
@@ -99,12 +101,6 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
     }
     val colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme()
 
-    fun applySession(next: MailAccountSession, folder: String = "INBOX") {
-        session = next
-        currentFolder = folder
-        mailboxReloadKey++
-    }
-
     LaunchedEffect(Unit) {
         val result = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
         result.onSuccess { info ->
@@ -116,13 +112,19 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
     }
 
     LaunchedEffect(activityIntent) {
+        // LaunchedEffect перезапускается после поворота экрана, а состояние теперь живёт
+        // в ViewModel: повторный вход по тому же запуску приложения не делаем, интент же
+        // от уведомления — явное действие пользователя, его обрабатываем всегда.
+        if (!viewModel.shouldRunStartup(activityIntent)) return@LaunchedEffect
+        viewModel.startupHandled = true
+
         val oneTimeWorker = androidx.work.OneTimeWorkRequestBuilder<MailCheckWorker>().build()
         WorkManager.getInstance(context).enqueue(oneTimeWorker)
 
         val target = MailNotificationState.target(
-            activityIntent?.getStringExtra("target_email"),
-            activityIntent?.getLongExtra("target_uid", -1L) ?: -1L,
-            activityIntent?.getStringExtra("target_folder")
+            activityIntent?.getStringExtra(NotificationHelper.EXTRA_TARGET_EMAIL),
+            activityIntent?.getLongExtra(NotificationHelper.EXTRA_TARGET_UID, -1L) ?: -1L,
+            activityIntent?.getStringExtra(NotificationHelper.EXTRA_TARGET_FOLDER)
         )
 
         val active = if (target != null) {
@@ -143,7 +145,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                 )
                 headerResult.fold(
                     onSuccess = { header ->
-                        applySession(activeSession, target.folder)
+                        viewModel.applySession(activeSession, target.folder)
                         val readResult = ImapConnector.markAsReadByUid(
                             activeSession.host, activeSession.port, activeSession.email, activeSession.password, target.uid, target.folder
                         )
@@ -166,7 +168,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                         )
                         result.fold(
                             onSuccess = {
-                                applySession(activeSession, target.folder)
+                                viewModel.applySession(activeSession, target.folder)
                                 screen = Screen.Mailbox
                             },
                             onFailure = {
@@ -183,7 +185,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                 )
                 result.fold(
                     onSuccess = {
-                        applySession(activeSession)
+                        viewModel.applySession(activeSession)
                         screen = Screen.Mailbox
                     },
                     onFailure = {
@@ -241,7 +243,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                         } catch (e: Exception) {
                             com.example.mailclient.MailLogger.e(context, "MainActivity", "Cannot start idle foreground service after login", e)
                         }
-                        applySession(
+                        viewModel.applySession(
                             MailAccountSession(
                                 context = context,
                                 presetLabel = preset.label,
@@ -279,7 +281,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                     folderName = currentFolder,
                     onBack = { screen = Screen.Mailbox },
                     onActionDone = {
-                        mailboxReloadKey++
+                        viewModel.reloadMailbox()
                         screen = Screen.Mailbox
                     },
                     onReplyOrForward = { prefill -> screen = Screen.Compose(prefill) }
@@ -287,8 +289,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                 is Screen.FolderList -> if (currentSession != null) FolderListScreen(
                     session = currentSession,
                     onSelectFolder = { folder ->
-                        currentFolder = folder
-                        mailboxReloadKey++
+                        viewModel.openFolder(folder)
                         screen = Screen.Mailbox
                     },
                     onBack = { screen = Screen.Mailbox }
@@ -318,7 +319,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                                 result.fold(
                                     onSuccess = {
                                         CredentialStore.setActiveEmail(context, account.email)
-                                        applySession(nextSession)
+                                        viewModel.applySession(nextSession)
                                         screen = Screen.Mailbox
                                     },
                                     onFailure = {
@@ -348,7 +349,7 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                                     )
                                     isSwitchingAccount = false
                                     result.fold(
-                                        onSuccess = { applySession(nextSession) },
+                                        onSuccess = { viewModel.applySession(nextSession) },
                                         onFailure = { accountListError = "Не удалось войти в ${next.email}: ${it.message}" }
                                     )
                                 }

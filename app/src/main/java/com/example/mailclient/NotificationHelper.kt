@@ -23,6 +23,9 @@ object NotificationHelper {
     const val EXTRA_PRESET_LABEL = "extra_preset_label"
     const val EXTRA_UID = "extra_uid"
     const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
+    const val EXTRA_TARGET_EMAIL = "target_email"
+    const val EXTRA_TARGET_UID = "target_uid"
+    const val EXTRA_TARGET_FOLDER = "target_folder"
 
     fun isNotificationAllowed(context: Context): Boolean {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -146,9 +149,9 @@ object NotificationHelper {
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("target_email", accountEmail)
-            putExtra("target_uid", uid)
-            putExtra("target_folder", "INBOX")
+            putExtra(EXTRA_TARGET_EMAIL, accountEmail)
+            putExtra(EXTRA_TARGET_UID, uid)
+            putExtra(EXTRA_TARGET_FOLDER, "INBOX")
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context, notificationId, openAppIntent,
