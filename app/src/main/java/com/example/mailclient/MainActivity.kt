@@ -96,7 +96,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-
 @Composable
 fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
     val context = LocalContext.current
@@ -261,7 +260,6 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
             }
         }
     }
-
 
     BackHandler(enabled = screen !is Screen.Mailbox && screen !is Screen.CheckingSavedLogin) {
         when (val current = screen) {
@@ -450,7 +448,6 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
         }
     }
 }
-
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -833,8 +830,6 @@ fun MailboxScreen(
     }
 }
 
-private enum class PendingAction { NONE, DELETE, SPAM, MOVE, RESTORE }
-
 @Composable
 private fun CompactActionButton(
     text: String,
@@ -1212,7 +1207,6 @@ fun MessageScreen(
         )
     }
 }
-
 
 private fun saveAttachmentToDownloads(context: Context, fileName: String, bytes: ByteArray): Boolean {
     return try {
