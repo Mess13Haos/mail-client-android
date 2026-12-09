@@ -96,22 +96,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class ComposePrefill(
-    val to: String = "",
-    val subject: String = "",
-    val body: String = ""
-)
-
-sealed class Screen {
-    object CheckingSavedLogin : Screen()
-    object Mailbox : Screen()
-    data class MessageView(val header: ImapConnector.MailHeader) : Screen()
-    object FolderList : Screen()
-    data class Compose(val prefill: ComposePrefill = ComposePrefill()) : Screen()
-    object AccountList : Screen()
-    object Settings : Screen()
-    object PasswordLogin : Screen()
-}
 
 private val avatarPalette = listOf(
     Color(0xFFE57373), Color(0xFF64B5F6), Color(0xFF81C784),
@@ -358,7 +342,6 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
     }
 
 
-
     BackHandler(enabled = screen !is Screen.Mailbox && screen !is Screen.CheckingSavedLogin) {
         when (val current = screen) {
             is Screen.MessageView -> screen = Screen.Mailbox
@@ -546,7 +529,6 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
         }
     }
 }
-
 
 
 @OptIn(ExperimentalMaterial3Api::class)
