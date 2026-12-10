@@ -1,12 +1,31 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+# Правила R8 для MailClient.
 #
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# JavaMail (javax.mail / com.sun.mail) ищет реализацию протокола и SASL-механизм
+# по имени класса через рефлексию: Session.getStore("imaps") разбирает имя на
+# "javax.mail imap imaps", затем делает Class.forName("com.sun.mail.imap.IMAPStore").
+# При переименовании или удалении неиспользуемых классов провайдер не находится,
+# и вход в почту ломается только в release-сборке — поэтому провайдеры сохраняем.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Публичный API JavaMail и его Android-реализации.
+-keep class javax.mail.** { *; }
+-keep class com.sun.mail.** { *; }
+
+# Провайдеры протоколов: IMAP/SMTP/POP3/IMAPS/SMTPS, SASL-механизмы XOAUTH2 и PLAIN.
+-keep class com.sun.mail.imap.** { *; }
+-keep class com.sun.mail.smtp.** { *; }
+-keep class com.sun.mail.pop3.** { *; }
+-keep class com.sun.mail.util.logging.** { *; }
+-keep class com.sun.mail.iap.** { *; }
+-keep class com.sun.mail.util.** { *; }
+-keep class javax.net.ssl.** { *; }
+
+# Аттрибуты из AndroidManifest не переименовываем (WorkManager, receivers, service).
+-keep class com.example.mailclient.** { *; }
+-dontwarn javax.activation.**
+# Tink (внутри security-crypto) ссылается на compile-time аннотации, которых нет в рантайме.
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn javax.annotation.concurrent.**
+-dontwarn java.awt.**
+-dontwarn com.sun.mail.util.BASE64DecoderStream
+-dontwarn com.sun.mail.util.BASE64EncoderStream
