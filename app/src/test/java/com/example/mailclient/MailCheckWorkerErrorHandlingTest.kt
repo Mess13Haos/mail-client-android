@@ -45,6 +45,18 @@ class MailCheckWorkerErrorHandlingTest {
                     override fun hasPendingTasks(): Boolean = false
                 }
             }
+
+            // Появился в work 2.12; тестовому WorkerParameters область видимости не нужна.
+            override fun getCoroutineScope(): kotlinx.coroutines.CoroutineScope =
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        }
+        // getDefaultWorkerFactory() в 2.12 больше нет — нужен безработный factory.
+        val noWorkers = object : androidx.work.WorkerFactory() {
+            override fun createWorker(
+                appContext: android.content.Context,
+                workerClassName: String,
+                workerParameters: WorkerParameters
+            ): androidx.work.ListenableWorker? = null
         }
         val constructors = WorkerParameters::class.java.declaredConstructors
         val ctor = constructors.first()
@@ -62,7 +74,7 @@ class MailCheckWorkerErrorHandlingTest {
                 type == Long::class.javaPrimitiveType -> args[i] = 0L
                 type == java.util.concurrent.Executor::class.java -> args[i] = executor
                 type.name.contains("TaskExecutor") -> args[i] = taskExecutor
-                type == androidx.work.WorkerFactory::class.java -> args[i] = androidx.work.WorkerFactory.getDefaultWorkerFactory()
+                type == androidx.work.WorkerFactory::class.java -> args[i] = noWorkers
                 type == androidx.work.ProgressUpdater::class.java -> args[i] = java.lang.reflect.Proxy.newProxyInstance(
                     type.classLoader, arrayOf(type)
                 ) { _, _, _ -> null }
