@@ -35,8 +35,7 @@ class MailSyncRepository(context: Context) {
         folderName: String = "INBOX",
         serverUidValidity: Long,
         unreadMessages: List<ImapConnector.NewMailInfo>?,
-        newlyReceivedMessages: List<ImapConnector.NewMailInfo>?,
-        newHighestUid: Long = 0L
+        newlyReceivedMessages: List<ImapConnector.NewMailInfo>?
     ): SyncResult {
         val lock = AccountSyncLocks.getLock(accountEmail)
         return lock.withLock {
@@ -59,11 +58,6 @@ class MailSyncRepository(context: Context) {
                         uidValidityChanged = true
                     }
                     dbHelper.saveUidValidity(db, emailKey, folderName, serverUidValidity)
-                }
-
-                val savedHighest = dbHelper.getLastNotifiedUid(db, emailKey, folderName)
-                if (newHighestUid > savedHighest) {
-                    dbHelper.saveLastNotifiedUid(db, emailKey, folderName, newHighestUid)
                 }
 
                 val currentNotifiedUids = dbHelper.getNotifiedUids(db, emailKey)
@@ -98,8 +92,11 @@ class MailSyncRepository(context: Context) {
                             subject = mail.subject,
                             messageIdentity = identity
                         )
+                        // Отметка «видно» ставится только после реальной отправки
+                        // карточки (см. dispatchPendingNotifications). Если ставить её
+                        // здесь, при неудачной отправке письмо на следующих проверках
+                        // отсеивалось бы как уже увиденное и карточка не появилась бы.
                         dbHelper.addPendingNotification(db, event)
-                        dbHelper.markMessageSeen(db, emailKey, identity)
                     }
                 }
 
@@ -123,6 +120,7 @@ class MailSyncRepository(context: Context) {
             val db = dbHelper.writableDatabase
             val reservedEvents = dbHelper.reservePendingNotifications(db, accountEmail)
             if (reservedEvents.isEmpty()) return@withLock
+            var shown = 0
 
             val savedValidity = dbHelper.getSavedUidValidity(db, accountEmail, "INBOX")
 
@@ -145,10 +143,19 @@ class MailSyncRepository(context: Context) {
                 )
 
                 if (success) {
+                    shown++
                     db.beginTransaction()
                     try {
                         dbHelper.removePendingNotification(db, event.eventKey)
                         dbHelper.addNotifiedUid(db, event.accountEmail, event.uid)
+                        // Курсор по ящику двигается только по показанным карточкам,
+                        // иначе письма «съедаются» без уведомления.
+                        if (event.uid > dbHelper.getLastNotifiedUid(db, event.accountEmail, "INBOX")) {
+                            dbHelper.saveLastNotifiedUid(db, event.accountEmail, "INBOX", event.uid)
+                        }
+                        dbHelper.markMessageSeen(
+                            db, event.accountEmail.trim().lowercase(), event.messageIdentity
+                        )
                         db.setTransactionSuccessful()
                     } finally {
                         db.endTransaction()
@@ -158,6 +165,11 @@ class MailSyncRepository(context: Context) {
                     dbHelper.unreservePendingNotification(db, event.eventKey)
                 }
             }
+
+            MailLogger.i(
+                appContext, "MailSyncRepository",
+                "Dispatch for $accountEmail: reserved=${reservedEvents.size}, shown=$shown"
+            )
         }
     }
 

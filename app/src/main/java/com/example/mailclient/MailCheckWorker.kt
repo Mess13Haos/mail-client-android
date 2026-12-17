@@ -94,11 +94,16 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
                     val newlyReceivedPair = newlyReceivedResult?.getOrNull()
                     val newlyReceivedMessages = recoveryScanResult?.getOrNull()?.unseenMessages ?: newlyReceivedPair?.first
-                    val newlyReceivedCursor = newlyReceivedPair?.second ?: 0L
-                    val highestUid = maxOf(
-                        recoveryScanResult?.getOrNull()?.unseenMessages?.maxOfOrNull { it.uid } ?: 0L,
-                        newlyReceivedMessages?.maxOfOrNull { it.uid } ?: 0L,
-                        newlyReceivedCursor
+
+                    // Курсор по ящику больше не берётся из UIDNEXT (максимального UID
+                    // папки): раньше он обгонял реально показанные карточки, и письма,
+                    // попавшие между «уведомлённым» и «максимальным» UID, переставали
+                    // проверяться. Теперь курсор двигает репозиторий — только по
+                    // фактически показанным карточкам.
+                    MailLogger.i(
+                        ctx, "MailCheckWorker",
+                        "Account ${account.email}: unread=${unreadData.unseenMessages.size}, " +
+                            "new=${newlyReceivedMessages?.size ?: 0}"
                     )
 
                     val syncResult = repository.processSyncAtomic(
@@ -107,8 +112,7 @@ class MailCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                         folderName = "INBOX",
                         serverUidValidity = unreadData.uidValidity,
                         unreadMessages = unreadData.unseenMessages,
-                        newlyReceivedMessages = newlyReceivedMessages,
-                        newHighestUid = highestUid
+                        newlyReceivedMessages = newlyReceivedMessages
                     )
 
                     repository.dismissNotifications(applicationContext, account.email, syncResult.uidsToDismiss)

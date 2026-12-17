@@ -146,7 +146,18 @@ object ImapConnector {
                         try { destFolder.create(Folder.HOLDS_MESSAGES) } catch (_: Exception) {}
                     }
                     folder.copyMessages(arrayOf(msg), destFolder)
-                    msg.setFlag(Flags.Flag.DELETED, true)
+                    // Копия уже создана, то есть письмо уже лежит в целевой папке.
+                    // Если сервер не принял STORE \Deleted (таймаут, обрыв связи),
+                    // перемещение всё равно состоялось: раньше это превращалось
+                    // в ошибку на экране письма, хотя письмо было удалено.
+                    try {
+                        msg.setFlag(Flags.Flag.DELETED, true)
+                    } catch (e: Exception) {
+                        MailLogger.w(
+                            MailApplication.appContext, "ImapConnector",
+                            "COPY done but STORE DELETED failed (UID $uid, $folderName -> $toFolder)", e
+                        )
+                    }
                     return true
                 }
 
@@ -193,6 +204,7 @@ object ImapConnector {
                             val msgId = try { msg.getHeader("Message-ID")?.firstOrNull() ?: "" } catch (_: Exception) { "" }
                             val sentDate = try { msg.sentDate?.time ?: 0L } catch (_: Exception) { 0L }
                             val size = try { msg.size.toLong() } catch (_: Exception) { 0L }
+                            val isSeen = try { msg.isSet(Flags.Flag.SEEN) } catch (_: Exception) { false }
                             MailMessageInfo(
                                 uid = uid,
                                 from = msg.from?.joinToString(", ") { it.toString() } ?: "(неизвестно)",
@@ -200,7 +212,7 @@ object ImapConnector {
                                 messageId = msgId,
                                 sentDateMs = sentDate,
                                 sizeBytes = size,
-                                isSeen = false
+                                isSeen = isSeen
                             )
                         } else null
                     }
@@ -320,7 +332,9 @@ object ImapConnector {
             val (newMessages, currentHighestUid) = handle.getMessagesByUID(sinceUid)
 
             val infos = newMessages.mapNotNull { msg ->
-                if (msg.uid > sinceUid) {
+                // Письмо, прочитанное на сервере (в веб-почте или на другом
+                // устройстве), уведомления не стоит: карточка только мешала бы.
+                if (msg.uid > sinceUid && !msg.isSeen) {
                     NewMailInfo(
                         uid = msg.uid,
                         from = decodeMimeWords(msg.from),

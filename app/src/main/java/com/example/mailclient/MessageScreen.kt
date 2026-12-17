@@ -91,7 +91,7 @@ fun MessageScreen(
         isLoading = false
         result.fold(
             onSuccess = { body = it },
-            onFailure = { errorText = "Ошибка: ${it.message}" }
+            onFailure = { errorText = "Ошибка: ${it.describeForUser()}" }
         )
     }
 
@@ -114,7 +114,16 @@ fun MessageScreen(
             pendingAction = PendingAction.NONE
             result.fold(
                 onSuccess = { onActionDone() },
-                onFailure = { errorText = "Ошибка удаления: ${it.message}" }
+                onFailure = { error ->
+                    // Письма уже нет в папке (например, повторное нажатие после
+                    // успешного удаления). Оставаться в его экране бессмысленно —
+                    // показываем список писем той же папки.
+                    if (error.isMessageMissing()) {
+                        onActionDone()
+                    } else {
+                        errorText = "Ошибка удаления: ${error.describeForUser()}"
+                    }
+                }
             )
         }
     }
@@ -126,7 +135,13 @@ fun MessageScreen(
             pendingAction = PendingAction.NONE
             result.fold(
                 onSuccess = { onActionDone() },
-                onFailure = { errorText = "Ошибка восстановления: ${it.message}" }
+                onFailure = { error ->
+                    if (error.isMessageMissing()) {
+                        onActionDone()
+                    } else {
+                        errorText = "Ошибка восстановления: ${error.describeForUser()}"
+                    }
+                }
             )
         }
     }
@@ -138,7 +153,13 @@ fun MessageScreen(
             pendingAction = PendingAction.NONE
             result.fold(
                 onSuccess = { onActionDone() },
-                onFailure = { errorText = "Ошибка: ${it.message}" }
+                onFailure = { error ->
+                    if (error.isMessageMissing()) {
+                        onActionDone()
+                    } else {
+                        errorText = "Ошибка: ${error.describeForUser()}"
+                    }
+                }
             )
         }
     }
@@ -220,7 +241,7 @@ fun MessageScreen(
                             pendingAction = PendingAction.NONE
                             result.fold(
                                 onSuccess = { folders -> folderOptions = folders.filter { it != folderName } },
-                                onFailure = { errorText = "Ошибка получения папок: ${it.message}" }
+                                onFailure = { errorText = "Ошибка получения папок: ${it.describeForUser()}" }
                             )
                         }
                     }
@@ -386,7 +407,13 @@ fun MessageScreen(
                                         showMoveDialog = false
                                         result.fold(
                                             onSuccess = { onActionDone() },
-                                            onFailure = { errorText = "Ошибка перемещения: ${it.message}" }
+                                            onFailure = { error ->
+                                                if (error.isMessageMissing()) {
+                                                    onActionDone()
+                                                } else {
+                                                    errorText = "Ошибка перемещения: ${error.describeForUser()}"
+                                                }
+                                            }
                                         )
                                     }
                                 },
