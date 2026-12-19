@@ -30,7 +30,7 @@ import android.widget.Toast
 import java.io.File
 
 @Composable
-private fun CompactActionButton(
+internal fun CompactActionButton(
     text: String,
     onClick: () -> Unit,
     enabled: Boolean = true,

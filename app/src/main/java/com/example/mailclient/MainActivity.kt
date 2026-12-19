@@ -263,7 +263,25 @@ fun AppRoot(incomingIntent: kotlinx.coroutines.flow.StateFlow<Intent?>) {
                     reloadKey = mailboxReloadKey,
                     onOpenAccounts = { accountListError = ""; screen = Screen.AccountList },
                     onOpenSettings = { screen = Screen.Settings },
-                    onOpenMessage = { header -> screen = Screen.MessageView(header) },
+                    onOpenMessage = { header ->
+                        // Открытие письма = прочтение: флаг \Seen отправляем на сервер
+                        // сразу, не дожидаясь выхода из письма.
+                        if (!header.isSeen) {
+                            scope.launch {
+                                val readResult = ImapConnector.markAsReadByUid(
+                                    currentSession.host, currentSession.port, currentSession.email,
+                                    currentSession.password, header.uid, currentFolder
+                                )
+                                readResult.onFailure { error ->
+                                    MailLogger.w(
+                                        context, "MainActivity",
+                                        "Cannot mark message read (uid=${header.uid}, folder=$currentFolder)", error
+                                    )
+                                }
+                            }
+                        }
+                        screen = Screen.MessageView(header)
+                    },
                     onOpenFolders = { screen = Screen.FolderList },
                     onCompose = { screen = Screen.Compose() }
                 )

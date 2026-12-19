@@ -71,6 +71,23 @@ object ImapConnector {
         fun deleteMessageByUID(uid: Long): Boolean = false
         fun markAsReadByUID(uid: Long): Boolean = false
         fun moveMessageByUID(uid: Long, toFolder: String): Boolean = false
+
+        // Пакетные операции над набором писем. Реализация по умолчанию идёт
+        // поштучно, поэтому заглушки в тестах могут их не переопределять.
+        fun markAsReadByUIDs(uids: List<Long>): BatchOutcome {
+            val failed = uids.filterNot { markAsReadByUID(it) }
+            return BatchOutcome(uids.size, uids.size - failed.size, failed)
+        }
+
+        fun moveMessagesByUIDs(uids: List<Long>, toFolder: String): BatchOutcome {
+            val failed = uids.filterNot { moveMessageByUID(it, toFolder) }
+            return BatchOutcome(uids.size, uids.size - failed.size, failed)
+        }
+
+        fun deleteMessagesByUIDs(uids: List<Long>): BatchOutcome {
+            val failed = uids.filterNot { deleteMessageByUID(it) }
+            return BatchOutcome(uids.size, uids.size - failed.size, failed)
+        }
     }
 
     interface ImapFolderAdapter {
@@ -159,6 +176,41 @@ object ImapConnector {
                         )
                     }
                     return true
+                }
+
+                // Все выбранные письма копируются одним запросом COPY, а не
+                // по одному: на выборке из десятка писем это заметно быстрее.
+                override fun moveMessagesByUIDs(uids: List<Long>, toFolder: String): BatchOutcome {
+                    val found = uids.mapNotNull { uid ->
+                        val msg = try {
+                            uidFolder.getMessageByUID(uid)
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (msg == null) null else uid to msg
+                    }
+                    val missing = uids - found.map { it.first }.toSet()
+                    if (found.isEmpty()) return BatchOutcome(uids.size, 0, uids)
+
+                    val destFolder = store.getFolder(toFolder)
+                    if (!destFolder.exists()) {
+                        try { destFolder.create(Folder.HOLDS_MESSAGES) } catch (_: Exception) {}
+                    }
+                    folder.copyMessages(found.map { it.second }.toTypedArray(), destFolder)
+
+                    // Копии уже созданы, поэтому сбой STORE \Deleted не считаем
+                    // провалом перемещения — письмо уже лежит в целевой папке.
+                    found.forEach { (uid, msg) ->
+                        try {
+                            msg.setFlag(Flags.Flag.DELETED, true)
+                        } catch (e: Exception) {
+                            MailLogger.w(
+                                MailApplication.appContext, "ImapConnector",
+                                "COPY done but STORE DELETED failed (UID $uid, $folderName -> $toFolder)", e
+                            )
+                        }
+                    }
+                    return BatchOutcome(uids.size, uids.size - missing.size, missing)
                 }
 
                 override fun searchUnread(): List<MailMessageInfo> {
@@ -520,6 +572,18 @@ object ImapConnector {
         val totalCount: Int
     )
 
+    /**
+     * Итог операции над набором писем. [failedUids] — те, до которых не дошло
+     * (например, письма уже удалены с сервера другим устройством).
+     */
+    data class BatchOutcome(
+        val requested: Int,
+        val succeeded: Int,
+        val failedUids: List<Long>
+    ) {
+        val failedCount: Int get() = requested - succeeded
+    }
+
     val spamFolderNames = listOf(
         "spam", "junk", "junk e-mail", "junk email", "bulk mail", "bulk",
         "спам", "рассылки",
@@ -857,6 +921,107 @@ object ImapConnector {
         fromFolder: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         moveMessageByUid(host, port, email, password, uid, fromFolder, "INBOX")
+    }
+
+    suspend fun markAsReadByUids(
+        host: String,
+        port: Int,
+        email: String,
+        password: String,
+        uids: List<Long>,
+        folderName: String = "INBOX"
+    ): Result<BatchOutcome> = withContext(Dispatchers.IO) {
+        if (uids.isEmpty()) return@withContext Result.success(BatchOutcome(0, 0, emptyList()))
+        var handle: FolderHandle? = null
+        try {
+            val opened = folderAdapter.openFolder(host, port, email, password, folderName, Folder.READ_WRITE)
+            handle = opened
+            Result.success(opened.markAsReadByUIDs(uids))
+        } catch (e: Exception) {
+            MailLogger.e(MailApplication.appContext, "ImapConnector", "Error in markAsReadByUids (folder $folderName, ${'$'}{uids.size} писем)", e)
+            Result.failure(e)
+        } finally {
+            try { handle?.close() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun moveMessagesByUids(
+        host: String,
+        port: Int,
+        email: String,
+        password: String,
+        uids: List<Long>,
+        fromFolder: String,
+        toFolder: String
+    ): Result<BatchOutcome> = withContext(Dispatchers.IO) {
+        if (uids.isEmpty()) return@withContext Result.success(BatchOutcome(0, 0, emptyList()))
+        var handle: FolderHandle? = null
+        try {
+            val opened = folderAdapter.openFolder(host, port, email, password, fromFolder, Folder.READ_WRITE)
+            handle = opened
+            Result.success(opened.moveMessagesByUIDs(uids, toFolder))
+        } catch (e: Exception) {
+            MailLogger.e(MailApplication.appContext, "ImapConnector", "Error in moveMessagesByUids (${fromFolder} -> $toFolder, ${'$'}{uids.size} писем)", e)
+            Result.failure(e)
+        } finally {
+            try { handle?.close() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun deleteMessagesByUids(
+        host: String,
+        port: Int,
+        email: String,
+        password: String,
+        uids: List<Long>,
+        folderName: String
+    ): Result<BatchOutcome> = withContext(Dispatchers.IO) {
+        if (uids.isEmpty()) return@withContext Result.success(BatchOutcome(0, 0, emptyList()))
+        var handle: FolderHandle? = null
+        try {
+            val opened = folderAdapter.openFolder(host, port, email, password, folderName, Folder.READ_WRITE)
+            handle = opened
+            Result.success(opened.deleteMessagesByUIDs(uids))
+        } catch (e: Exception) {
+            MailLogger.e(MailApplication.appContext, "ImapConnector", "Error in deleteMessagesByUids (folder $folderName, ${'$'}{uids.size} писем)", e)
+            Result.failure(e)
+        } finally {
+            try { handle?.close() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun moveToTrashByUids(
+        host: String,
+        port: Int,
+        email: String,
+        password: String,
+        uids: List<Long>,
+        folderName: String = "INBOX"
+    ): Result<BatchOutcome> = withContext(Dispatchers.IO) {
+        val foldersResult = listFolders(host, port, email, password)
+        val folders = foldersResult.getOrElse { return@withContext Result.failure(it) }
+
+        val trashFolder = folders.firstOrNull { name -> isTrashFolder(name) }
+            ?: return@withContext Result.failure(Exception("Папка «Корзина» не найдена"))
+
+        moveMessagesByUids(host, port, email, password, uids, folderName, trashFolder)
+    }
+
+    suspend fun moveToSpamByUids(
+        host: String,
+        port: Int,
+        email: String,
+        password: String,
+        uids: List<Long>,
+        folderName: String = "INBOX"
+    ): Result<BatchOutcome> = withContext(Dispatchers.IO) {
+        val foldersResult = listFolders(host, port, email, password)
+        val folders = foldersResult.getOrElse { return@withContext Result.failure(it) }
+
+        val spamFolder = folders.firstOrNull { name -> isSpamFolder(name) }
+            ?: return@withContext Result.failure(Exception("Папка «Спам» не найдена"))
+
+        moveMessagesByUids(host, port, email, password, uids, folderName, spamFolder)
     }
 
     suspend fun fetchMessageBodyByUid(

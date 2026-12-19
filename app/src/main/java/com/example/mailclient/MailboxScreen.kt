@@ -3,15 +3,18 @@ package com.example.mailclient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
@@ -46,8 +49,12 @@ fun MailboxScreen(
     var messages by remember { mutableStateOf(listOf<ImapConnector.MailHeader>()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf("") }
-    var selectedMailForMenu by remember { mutableStateOf<ImapConnector.MailHeader?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedUids by remember { mutableStateOf(setOf<Long>()) }
+    var showBulkMoveDialog by remember { mutableStateOf(false) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var folderOptions by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val pageSize = 20
 
@@ -70,12 +77,80 @@ fun MailboxScreen(
                     totalCount = page.totalCount
                     offset = newOffset
                 },
-                onFailure = { error -> errorText = "Ошибка: ${error.message}" }
+                onFailure = { error -> errorText = "Ошибка: ${error.describeForUser()}" }
+            )
+        }
+    }
+
+
+    fun exitSelectionMode() {
+        selectionMode = false
+        selectedUids = emptySet()
+    }
+
+    fun toggleSelection(uid: Long) {
+        selectedUids = if (uid in selectedUids) selectedUids - uid else selectedUids + uid
+        if (selectedUids.isEmpty()) {
+            selectionMode = false
+        }
+    }
+
+    fun openBulkMoveDialog() {
+        folderOptions = emptyList()
+        showBulkMoveDialog = true
+        scope.launch {
+            val result = ImapConnector.listFolders(host, port, email, session.password)
+            result.fold(
+                onSuccess = { folders -> folderOptions = folders.filter { it != folderName } },
+                onFailure = { error -> errorText = "Ошибка получения папок: ${error.describeForUser()}" }
+            )
+        }
+    }
+
+    fun runBulkAction(action: BulkAction, toFolder: String? = null) {
+        val uids = selectedUids.toList()
+        if (uids.isEmpty()) return
+        scope.launch {
+            isLoading = true
+            val result = when (action) {
+                BulkAction.READ -> ImapConnector.markAsReadByUids(
+                    host, port, email, session.password, uids, folderName
+                )
+                BulkAction.SPAM -> ImapConnector.moveToSpamByUids(
+                    host, port, email, session.password, uids, folderName
+                )
+                BulkAction.DELETE -> if (isSpamOrTrash) {
+                    ImapConnector.deleteMessagesByUids(host, port, email, session.password, uids, folderName)
+                } else {
+                    ImapConnector.moveToTrashByUids(host, port, email, session.password, uids, folderName)
+                }
+                BulkAction.MOVE -> {
+                    val target = toFolder
+                    if (target == null) {
+                        isLoading = false
+                        return@launch
+                    }
+                    ImapConnector.moveMessagesByUids(
+                        host, port, email, session.password, uids, folderName, target
+                    )
+                }
+            }
+            isLoading = false
+            result.fold(
+                onSuccess = { outcome ->
+                    if (outcome.failedCount > 0) {
+                        errorText = "Не обработано писем: ${outcome.failedCount} из ${outcome.requested}"
+                    }
+                    exitSelectionMode()
+                    loadPage(0)
+                },
+                onFailure = { error -> errorText = "Ошибка: ${error.describeForUser()}" }
             )
         }
     }
 
     LaunchedEffect(folderName, reloadKey) {
+        exitSelectionMode()
         loadPage(0)
     }
 
@@ -124,6 +199,38 @@ fun MailboxScreen(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 3.dp
             ) {
+                if (selectionMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            "Выбрано: ${selectedUids.size}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { exitSelectionMode() },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text("Отменить")
+                            }
+                            IconButton(onClick = { selectedUids = messages.map { it.uid }.toSet() }) {
+                                Icon(Icons.Filled.SelectAll, contentDescription = "Выбрать все")
+                            }
+                        }
+                    }
+                    return@Surface
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -187,6 +294,7 @@ fun MailboxScreen(
                     items(messages, key = { it.uid }) { mail ->
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = { dismissValue ->
+                                if (selectionMode) return@rememberSwipeToDismissBoxState false
                                 when (dismissValue) {
                                     SwipeToDismissBoxValue.StartToEnd -> {
                                         executeGestureAction(rightGesture, mail)
@@ -234,19 +342,29 @@ fun MailboxScreen(
                             }
                         ) {
                             val isUnread = !mail.isSeen
+                            val isSelected = mail.uid in selectedUids
                             ElevatedCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .combinedClickable(
-                                        onClick = { onOpenMessage(mail) },
-                                        onLongClick = { selectedMailForMenu = mail }
+                                        onClick = {
+                                            if (selectionMode) {
+                                                toggleSelection(mail.uid)
+                                            } else {
+                                                onOpenMessage(mail)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectionMode = true
+                                            selectedUids = selectedUids + mail.uid
+                                        }
                                     ),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.elevatedCardColors(
-                                    containerColor = if (isUnread) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surface
+                                    containerColor = when {
+                                        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                        isUnread -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                        else -> MaterialTheme.colorScheme.surface
                                     }
                                 )
                             ) {
@@ -254,6 +372,13 @@ fun MailboxScreen(
                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
+                                    if (selectionMode) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = { toggleSelection(mail.uid) }
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
                                     UserAvatar(mail.from, size = 40.dp)
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -307,82 +432,136 @@ fun MailboxScreen(
                 modifier = Modifier.padding(vertical = 4.dp)
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = { loadPage(maxOf(0, offset - pageSize)) },
-                    enabled = !isLoading && offset > 0,
-                    shape = RoundedCornerShape(12.dp)
+            if (selectionMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 4.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
-                    Text("Назад")
+                    CompactActionButton(
+                        text = "Прочитано",
+                        enabled = !isLoading,
+                        onClick = { runBulkAction(BulkAction.READ) }
+                    )
+                    if (!ImapConnector.isSpamFolder(folderName)) {
+                        CompactActionButton(
+                            text = "В спам",
+                            enabled = !isLoading,
+                            onClick = { runBulkAction(BulkAction.SPAM) }
+                        )
+                    }
+                    CompactActionButton(
+                        text = "Переместить",
+                        enabled = !isLoading,
+                        onClick = { openBulkMoveDialog() }
+                    )
+                    CompactActionButton(
+                        text = "Удалить",
+                        enabled = !isLoading,
+                        isDestructive = true,
+                        onClick = { showBulkDeleteConfirm = true }
+                    )
                 }
-                FilledIconButton(onClick = onCompose, shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Filled.Add, contentDescription = "Написать письмо")
-                }
-                OutlinedButton(
-                    onClick = { loadPage(offset + pageSize) },
-                    enabled = !isLoading && currentEnd < totalCount,
-                    shape = RoundedCornerShape(12.dp)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Вперёд")
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    OutlinedButton(
+                        onClick = { loadPage(maxOf(0, offset - pageSize)) },
+                        enabled = !isLoading && offset > 0,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                        Text("Назад")
+                    }
+                    FilledIconButton(onClick = onCompose, shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Filled.Add, contentDescription = "Написать письмо")
+                    }
+                    OutlinedButton(
+                        onClick = { loadPage(offset + pageSize) },
+                        enabled = !isLoading && currentEnd < totalCount,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Вперёд")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
                 }
             }
         }
     }
 
-    val mailForMenu = selectedMailForMenu
-    if (mailForMenu != null) {
+    if (showBulkMoveDialog) {
         AlertDialog(
-            onDismissRequest = { selectedMailForMenu = null },
-            title = { Text("Действие с письмом") },
+            onDismissRequest = { if (!isLoading) showBulkMoveDialog = false },
+            title = { Text("Переместить выбранные письма") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        onClick = {
-                            selectedMailForMenu = null
-                            scope.launch {
-                                ImapConnector.markAsReadByUid(host, port, email, session.password, mailForMenu.uid, folderName)
-                                loadPage(offset)
+                Column {
+                    Text("Выбрано писем: ${selectedUids.size}")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (folderOptions.isEmpty()) {
+                        CircularProgressIndicator()
+                    } else {
+                        folderOptions.forEach { folder ->
+                            TextButton(
+                                onClick = {
+                                    showBulkMoveDialog = false
+                                    runBulkAction(BulkAction.MOVE, folder)
+                                },
+                                enabled = !isLoading,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(ImapConnector.displayNameFor(folder))
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Пометить прочитанным")
-                    }
-                    TextButton(
-                        onClick = {
-                            selectedMailForMenu = null
-                            scope.launch {
-                                isLoading = true
-                                ImapConnector.moveToSpamByUid(host, port, email, session.password, mailForMenu.uid, folderName)
-                                loadPage(offset)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("В спам")
-                    }
-                    TextButton(
-                        onClick = {
-                            selectedMailForMenu = null
-                            deleteOrTrashByUid(mailForMenu.uid)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Удалить", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { selectedMailForMenu = null }) { Text("Отмена") }
+                TextButton(onClick = { showBulkMoveDialog = false }, enabled = !isLoading) {
+                    Text("Отмена")
+                }
             }
         )
     }
+
+    if (showBulkDeleteConfirm) {
+        val isPermanent = isSpamOrTrash
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            title = {
+                Text(if (isPermanent) "Удалить навсегда?" else "Переместить в корзину?")
+            },
+            text = {
+                Text(
+                    if (isPermanent) {
+                        "Выбранные письма (${selectedUids.size}) будут удалены безвозвратно."
+                    } else {
+                        "Выбранные письма (${selectedUids.size}) можно будет восстановить из корзины."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBulkDeleteConfirm = false
+                    runBulkAction(BulkAction.DELETE)
+                }) {
+                    Text(
+                        if (isPermanent) "Удалить навсегда" else "Удалить",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("Отмена") }
+            }
+        )
+    }
+
 
     if (showClearConfirm) {
         AlertDialog(
@@ -404,4 +583,12 @@ fun MailboxScreen(
             }
         )
     }
+}
+
+/**
+ * Действия над выбранными письмами. Перемещение требует целевую папку,
+ * поэтому передаётся отдельным аргументом, а не хранится в enum.
+ */
+internal enum class BulkAction {
+    READ, SPAM, DELETE, MOVE
 }
